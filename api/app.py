@@ -1292,6 +1292,14 @@ def load_default_credentials_from_config(config_path: str) -> Optional[List[Dict
                     em = vars_.get("ace_server_admin_email") or "admin@ace.range"
                     pw = vars_.get("ace_server_admin_password") or attack_range_password
                     credentials.append({"service": "ACE", "server": name, "username": em, "password": pw})
+                elif role_name == "vectr_server" and "vectr" not in seen:
+                    # VECTR ships a published install-default admin login. The role generates the
+                    # infra secrets (Postgres/JWT keys) but not the app admin password, so this is
+                    # the login until someone changes it in VECTR's profile menu.
+                    seen.add("vectr")
+                    credentials.append({"service": "VECTR", "server": name, "username": "admin",
+                                        "password": "11_ThisIsTheFirstPassword_11",
+                                        "note": "install default \u2014 change in profile menu"})
 
         return credentials if credentials else None
     except Exception as e:

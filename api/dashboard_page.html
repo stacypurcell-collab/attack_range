@@ -131,7 +131,7 @@ function nodeCard(n){
 
 function credsPanel(creds){
   if(!creds||!creds.length) return '';
-  const rows = creds.map(c=>`<tr><td>${esc(c.service)}</td><td>${esc(c.server||'—')}</td>
+  const rows = creds.map(c=>`<tr><td>${esc(c.service)}${c.note?` <span style="color:var(--muted);font-size:11px">(${esc(c.note)})</span>`:''}</td><td>${esc(c.server||'—')}</td>
     <td>${esc(c.username||'')}</td><td>${secretCell(c.password)}</td></tr>`).join('');
   return `<div class="panel"><h3>Credentials</h3><table>
     <tr><th>Service</th><th>Node</th><th>User</th><th>Password</th></tr>${rows}</table></div>`;
