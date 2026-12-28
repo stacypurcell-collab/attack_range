@@ -1285,6 +1285,13 @@ def load_default_credentials_from_config(config_path: str) -> Optional[List[Dict
                     seen.add("guacamole")
                     pw = vars_.get("ar_guacamole_password") or attack_range_password
                     credentials.append({"service": "guacamole", "username": "admin", "password": pw})
+                elif role_name == "ace_server" and "ace" not in seen:
+                    # ACE seeds its first admin operator from these role vars (the repo README's
+                    # admin@ase.local / ase_dev_password is the upstream dev default, not what we deploy).
+                    seen.add("ace")
+                    em = vars_.get("ace_server_admin_email") or "admin@ace.range"
+                    pw = vars_.get("ace_server_admin_password") or attack_range_password
+                    credentials.append({"service": "ACE", "server": name, "username": em, "password": pw})
 
         return credentials if credentials else None
     except Exception as e:
