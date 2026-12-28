@@ -1,0 +1,12 @@
+---
+# detect_iis_webshell -- blue-team detection content for the IIS host. Extends the Sysmon
+# FileCreate (Event ID 11) include rules so that files written under the web root, and server-side
+# script files written anywhere, are logged. The stock SwiftOnSecurity config does not cover
+# C:\inetpub\ or .aspx/.asmx/.ashx, so webshell drops (ATT&CK T1505.003) and attacker tools staged
+# under the web root are otherwise invisible to Event 11. This role adds no vulnerability -- it only
+# improves telemetry.
+
+# Path to the active Sysmon config on the host (as installed by P4T12ICK.ludus_ar_windows).
+detect_iis_webshell_sysmon_config: 'C:\Program Files\ansible\SwiftOnSecurity.xml'
+# Sysmon binary used to hot-reload the config (no service restart required).
+detect_iis_webshell_sysmon_exe: 'C:\Windows\sysmon64.exe'

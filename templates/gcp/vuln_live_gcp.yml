@@ -137,6 +137,7 @@ attack_range:
   - role: vuln_iis_upload               # unrestricted upload -> web shell surface (T1505.003)
   - role: vuln_iis_viewstate            # static machineKey -> forgeable ViewState RCE (T1190->T1059)
   - role: vuln_iis_kerberoast           # Kerberoastable app-pool service account (T1558.003)
+  - role: detect_iis_webshell           # BLUE: Sysmon FileCreate coverage for web-root/.aspx writes (T1505.003)
 
 # --- Domain-joined Windows client ------------------------------------------------------------
 - name: win

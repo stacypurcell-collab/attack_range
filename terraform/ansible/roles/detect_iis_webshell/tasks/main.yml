@@ -1,0 +1,50 @@
+---
+# Adds Sysmon FileCreate (Event 11) coverage for web-root writes and server-side script files on the
+# IIS host, closing the blind spot that lets webshell drops (T1505.003) and tools staged under the
+# web root go unlogged. Detection content only -- introduces no vulnerability. Must run after
+# P4T12ICK.ludus_ar_windows, which installs Sysmon and the base SwiftOnSecurity config.
+
+- name: Assert a Windows host
+  ansible.builtin.assert:
+    that:
+      - ansible_os_family == "Windows"
+    fail_msg: "detect_iis_webshell targets the Windows IIS host."
+
+- name: Confirm the Sysmon config is present (ludus_ar_windows must have run first)
+  ansible.windows.win_stat:
+    path: "{{ detect_iis_webshell_sysmon_config }}"
+  register: detect_iis_webshell_cfg
+
+- name: Fail clearly if Sysmon has not been configured yet
+  ansible.builtin.fail:
+    msg: >-
+      Sysmon config not found at {{ detect_iis_webshell_sysmon_config }}. This role must run after
+      P4T12ICK.ludus_ar_windows (which installs Sysmon). Check role ordering on the IIS node.
+  when: not detect_iis_webshell_cfg.stat.exists
+
+- name: Stage the FileCreate merge script
+  ansible.windows.win_copy:
+    src: merge_webshell_rules.ps1
+    dest: C:/Windows/Temp/merge_webshell_rules.ps1
+
+- name: Merge the webshell FileCreate rules and hot-reload Sysmon (idempotent)
+  ansible.windows.win_shell: >-
+    powershell -ExecutionPolicy Bypass -File C:/Windows/Temp/merge_webshell_rules.ps1
+    -ConfigPath '{{ detect_iis_webshell_sysmon_config }}'
+    -SysmonExe '{{ detect_iis_webshell_sysmon_exe }}'
+  register: detect_iis_webshell_merge
+  changed_when: "'CHANGED' in detect_iis_webshell_merge.stdout"
+
+- name: Remove the staged script
+  ansible.windows.win_file:
+    path: C:/Windows/Temp/merge_webshell_rules.ps1
+    state: absent
+
+- name: Scenario note (detection)
+  ansible.builtin.debug:
+    msg: >-
+      Sysmon FileCreate now logs writes under C:\inetpub\ and .aspx/.asmx/.ashx/.asax/.ascx/.asp files
+      (RuleName T1505.003-WebRoot / T1505.003-WebShell). DETECT: index=win EventCode=11
+      (RuleName="T1505.003-*" OR TargetFilename="C:\\inetpub\\*"); highest fidelity is Image ending
+      \\w3wp.exe writing an .aspx (the IIS worker planting a shell). Merge result:
+      {{ detect_iis_webshell_merge.stdout | trim }}.

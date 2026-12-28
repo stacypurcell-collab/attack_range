@@ -1,0 +1,14 @@
+---
+galaxy_info:
+  author: SAR range
+  description: >-
+    Blue-team detection content for the IIS host: extends Sysmon FileCreate (Event 11) to log web-root
+    writes and server-side script files, closing the webshell-drop blind spot (T1505.003). Adds no
+    vulnerability. Must run after P4T12ICK.ludus_ar_windows.
+  license: MIT
+  min_ansible_version: "2.12"
+  platforms:
+    - name: Windows
+      versions:
+        - all
+dependencies: []
