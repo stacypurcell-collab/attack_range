@@ -21,3 +21,10 @@ vuln_iis_kerberoast_password: "Summer2026!"
 vuln_iis_kerberoast_spn: "HTTP/webapp.attackrange.local"
 
 vuln_iis_kerberoast_app_pool: "DefaultAppPool"
+
+# msDS-SupportedEncryptionTypes on the service account. 4 (0x4) = RC4-only, which models a legacy /
+# misconfigured service account and forces the KDC to issue RC4 (0x17) service tickets -- the classic
+# downgrade the "alert on 4769 RC4" detection is built to catch. Set to 24 (0x18) for an AES-only
+# (hardened) account; a modern account defeats RC4 Kerberoast detection regardless of what the
+# attacker requests.
+vuln_iis_kerberoast_supported_enc_types: 4

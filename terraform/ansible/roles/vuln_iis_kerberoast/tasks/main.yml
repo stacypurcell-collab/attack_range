@@ -24,6 +24,18 @@
     domain_password: "{{ vuln_iis_kerberoast_domain_admin_password }}"
   delegate_to: "{{ vuln_iis_kerberoast_dc_host }}"
 
+- name: Pin the service account's Kerberos encryption types (on the DC)
+  ansible.windows.win_shell: |
+    $want = {{ vuln_iis_kerberoast_supported_enc_types }}
+    $cur = (Get-ADUser {{ vuln_iis_kerberoast_account }} -Properties msDS-SupportedEncryptionTypes).'msDS-SupportedEncryptionTypes'
+    if ($cur -ne $want) {
+      Set-ADUser -Identity {{ vuln_iis_kerberoast_account }} -Replace @{'msDS-SupportedEncryptionTypes'=$want}
+      'changed'
+    } else { 'present' }
+  register: vuln_kerb_enc
+  changed_when: "'changed' in vuln_kerb_enc.stdout"
+  delegate_to: "{{ vuln_iis_kerberoast_dc_host }}"
+
 - name: Grant the service account batch/service logon rights on the IIS host
   ansible.windows.win_user_right:
     name: "{{ item }}"
@@ -78,7 +90,10 @@
   ansible.builtin.debug:
     msg: >-
       Service account {{ vuln_iis_kerberoast_domain_netbios }}\{{ vuln_iis_kerberoast_account }} has SPN
-      {{ vuln_iis_kerberoast_spn }} and runs the app pool -> Kerberoastable. The TGS request + offline
-      crack are performed by the range red-team tooling. DETECT: Security 4769 for the SPN with RC4
-      (ticket encryption 0x17), especially a single account requesting many SPNs. PREVENT: use a gMSA
-      or a 25+ char random password, enforce AES-only, and alert on 4769 RC4 service-ticket requests.
+      {{ vuln_iis_kerberoast_spn }} and runs the app pool -> Kerberoastable. msDS-SupportedEncryptionTypes
+      is pinned to {{ vuln_iis_kerberoast_supported_enc_types }} ({{ '0x4 RC4-only -> every TGS comes back RC4 0x17' if vuln_iis_kerberoast_supported_enc_types|int == 4 else '0x18 AES-only -> KDC issues AES256 0x12 even when RC4 is requested' }}).
+      The TGS request + offline crack are performed by the range red-team tooling. DETECT: Security 4769
+      for the SPN -- with an RC4-pinned account the ticket encryption is 0x17; note that an AES-capable
+      account defeats the "RC4 0x17" rule, so prefer the behavioural signal (SPN user-account TGS,
+      TicketOptions 0x40810000, a single principal requesting many SPNs). PREVENT: use a gMSA or a 25+
+      char random password and enforce AES-only (msDS-SupportedEncryptionTypes = 0x18).
