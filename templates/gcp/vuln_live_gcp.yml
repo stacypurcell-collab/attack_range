@@ -186,7 +186,25 @@ attack_range:
   linux: true
   user_name: kali
   roles:
-  - kali_bootstrap
+  - role: kali_bootstrap
+    vars:
+      kali_bootstrap_metapackages:
+        - kali-linux-headless              # base toolset (Kali cloud-image set)
+        # --- attack-chain category tool sets ---
+        - kali-tools-information-gathering  # recon / enumeration (nmap, etc.)
+        - kali-tools-vulnerability          # vuln scanners
+        - kali-tools-web                    # Burp, sqlmap, ffuf, nikto -- PHP/IIS targets
+        - kali-tools-exploitation           # Metasploit, searchsploit, exploit tooling
+        - kali-tools-passwords              # hydra, john, hashcat, wordlists
+        - kali-tools-post-exploitation      # post-ex / pivoting
+        - kali-tools-windows-resources      # mimikatz, Rubeus, impacket -- AD / Windows
+        - kali-tools-sniffing-spoofing      # Wireshark, responder, MITM
+        # --- C2 frameworks (no kali-tools-c2 metapackage exists; list individually) ---
+        - sliver
+        - havoc
+        - powershell-empire
+        - starkiller
+        - merlin
   - role: P4T12ICK.ar_kali
     vars:
       ar_kali_password: s3cr3t!
