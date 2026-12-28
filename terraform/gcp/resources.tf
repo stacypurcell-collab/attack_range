@@ -254,13 +254,17 @@ EOF
   }
 }
 
-# Dynamic image data source - uses image_family and image_project from attack_range configuration
+# Dynamic image data source - uses image_project plus either image_family (latest in family)
+# or image_name (a specific, pinned image version) from attack_range configuration.
+# image_name wins when set, letting a node be pinned to an exact image (e.g. a pre-patch level
+# for a vulnerability scenario) instead of always tracking the family's newest build.
 data "google_compute_image" "dynamic" {
   for_each = {
     for server in var.attack_range : server.name => server
-    if try(server.image_family, null) != null && try(server.image_project, null) != null
+    if try(server.image_project, null) != null && (try(server.image_family, null) != null || try(server.image_name, null) != null)
   }
-  family  = each.value.image_family
+  name    = try(each.value.image_name, null)
+  family  = try(each.value.image_name, null) != null ? null : try(each.value.image_family, null)
   project = each.value.image_project
 }
 

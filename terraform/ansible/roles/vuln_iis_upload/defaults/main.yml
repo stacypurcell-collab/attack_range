@@ -1,0 +1,12 @@
+---
+# vuln_iis_upload -- deploys an intentionally insecure ASP.NET file-upload endpoint that saves
+# uploaded files, with no type/content validation, into a web-reachable directory whose .aspx
+# executes. This reproduces the "unrestricted upload -> web shell" surface (ATT&CK T1505.003).
+# The role ships only the (benign) vulnerable upload handler -- never a web shell. The payload is
+# supplied by the range's red-team tooling (Kali/ARTEX).
+
+vuln_iis_upload_site: "Default Web Site"
+vuln_iis_upload_site_path: 'C:\inetpub\wwwroot'
+vuln_iis_upload_dir: "uploads"            # created under the site root
+vuln_iis_upload_page: "upload.aspx"
+vuln_iis_upload_app_pool: "DefaultAppPool"

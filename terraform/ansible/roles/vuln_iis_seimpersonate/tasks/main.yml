@@ -1,0 +1,53 @@
+---
+# Verifies (does not create) the app-pool -> SYSTEM escalation precondition. Target config only.
+
+- name: Assert a Windows host
+  ansible.builtin.assert:
+    that:
+      - ansible_os_family == "Windows"
+    fail_msg: "vuln_iis_seimpersonate targets Windows Server (got {{ ansible_os_family }})."
+
+- name: Ensure the app pool runs under ApplicationPoolIdentity (default, SeImpersonate-holding)
+  ansible.windows.win_shell: |
+    Import-Module WebAdministration
+    $pool = '{{ vuln_iis_seimpersonate_app_pool }}'
+    if (Test-Path "IIS:\AppPools\$pool") {
+      Set-ItemProperty "IIS:\AppPools\$pool" -Name processModel.identityType -Value ApplicationPoolIdentity
+      'set'
+    } else { 'missing' }
+  register: vuln_seimp_pool
+  changed_when: "'set' in vuln_seimp_pool.stdout"
+  failed_when: "'missing' in vuln_seimp_pool.stdout"
+
+- name: Export the local user-rights policy
+  ansible.windows.win_shell: |
+    $f = Join-Path $env:TEMP 'secpol.inf'
+    secedit /export /areas USER_RIGHTS /cfg $f | Out-Null
+    (Select-String -Path $f -Pattern 'SeImpersonatePrivilege').Line
+  register: vuln_seimp_priv
+  changed_when: false
+
+- name: Show who currently holds SeImpersonatePrivilege
+  ansible.builtin.debug:
+    var: vuln_seimp_priv.stdout_lines
+
+- name: Assert the Service principal (S-1-5-6) still holds SeImpersonatePrivilege
+  ansible.builtin.assert:
+    that:
+      - vuln_seimp_priv.stdout is search('S-1-5-6') or vuln_seimp_priv.stdout is search('S-1-5-20')
+    fail_msg: >-
+      SeImpersonatePrivilege is no longer assigned to the Service/NetworkService principals on this
+      host -- the app-pool->SYSTEM escalation precondition has been hardened away. Restore it to run
+      this scenario.
+    success_msg: >-
+      SeImpersonatePrivilege precondition present: an app-pool/service context can impersonate, so
+      PrintSpoofer/RoguePotato to SYSTEM is viable for the scenario.
+  when: vuln_iis_seimpersonate_assert | bool
+
+- name: Scenario note (detection / prevention)
+  ansible.builtin.debug:
+    msg: >-
+      App-pool/service context holds SeImpersonatePrivilege. Escalation to SYSTEM is performed by the
+      range red-team tooling. DETECT: Sysmon 1 child of w3wp.exe, named-pipe events (Sysmon 17/18),
+      Security 4673/4674. PREVENT: least-privilege/dedicated service identity, gMSA, and where feasible
+      remove SeImpersonate from custom service accounts.

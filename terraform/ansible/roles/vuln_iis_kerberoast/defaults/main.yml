@@ -1,0 +1,23 @@
+---
+# vuln_iis_kerberoast -- makes the IIS host Kerberoastable (ATT&CK T1558.003): creates a domain
+# service account, registers an SPN on it, and runs the site's application pool under that account.
+# Any domain user can then request a service ticket for the SPN and crack it offline. The password
+# is an intentionally weak LAB value so cracking succeeds in the range. This is target configuration
+# only -- the Kerberoast request and offline crack are performed by the range red-team tooling
+# (Kali/ARTEX), never by this role.
+
+vuln_iis_kerberoast_dc_host: "10.0.2.11"               # inventory host (a DC) to create the account on
+vuln_iis_kerberoast_domain: "attackrange.local"
+vuln_iis_kerberoast_domain_netbios: "ATTACKRANGE"
+vuln_iis_kerberoast_domain_admin_user: "Administrator@attackrange.local"
+vuln_iis_kerberoast_domain_admin_password: "changeme123!"
+
+vuln_iis_kerberoast_account: "svc_iis"
+# Intentionally weak, documented lab password so offline cracking is feasible in the range.
+vuln_iis_kerberoast_password: "Summer2026!"
+
+# SPN registered on the service account. Uses a web-service name that will not collide with the
+# IIS computer object's auto-registered HOST SPNs.
+vuln_iis_kerberoast_spn: "HTTP/webapp.attackrange.local"
+
+vuln_iis_kerberoast_app_pool: "DefaultAppPool"

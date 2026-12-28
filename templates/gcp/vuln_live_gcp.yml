@@ -108,6 +108,11 @@ attack_range:
 - name: iis
   image_family: "windows-2022"
   image_project: "windows-cloud"
+  # Pin to the Nov 2026 image (predates the Dec 8 .NET / Dec 10 IIS out-of-band fixes) so the
+  # classic-ASP.NET target is actually vulnerable to NemesIIS (CVE-2026-142748). The newest
+  # windows-2022 family image is already patched; image_name overrides image_family above.
+  # vuln_iis_aspnet freezes Windows Update, so this patch level holds for the life of the range.
+  image_name: "windows-server-2022-dc-v20261117"
   instance_type: "e2-standard-2"
   ip_last_octet: 12
   windows: true
@@ -125,6 +130,13 @@ attack_range:
     vars:
       ar_domain_join_password: changeme123!
       ar_domain_join_domain_controller_ip: 10.0.2.11
+  # --- Attack-chain enrichment (run after IIS is up and the host is domain-joined) ---
+  # Each is a vulnerable-target surface for detection/purple-team experiments; exploitation is
+  # driven by the range red-team tooling (Kali/ARTEX), not by these roles. See each role's README.
+  - role: vuln_iis_seimpersonate        # app-pool -> SYSTEM precondition (SeImpersonate)
+  - role: vuln_iis_upload               # unrestricted upload -> web shell surface (T1505.003)
+  - role: vuln_iis_viewstate            # static machineKey -> forgeable ViewState RCE (T1190->T1059)
+  - role: vuln_iis_kerberoast           # Kerberoastable app-pool service account (T1558.003)
 
 # --- Domain-joined Windows client ------------------------------------------------------------
 - name: win

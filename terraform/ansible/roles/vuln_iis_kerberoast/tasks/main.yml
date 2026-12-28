@@ -1,0 +1,84 @@
+---
+# Creates a Kerberoastable service account on the DC and runs the IIS app pool under it. Target
+# configuration only; the Kerberoast request + offline crack are performed by the range red-team
+# tooling (Kali/ARTEX).
+
+- name: Assert a Windows host
+  ansible.builtin.assert:
+    that:
+      - ansible_os_family == "Windows"
+    fail_msg: "vuln_iis_kerberoast targets Windows Server (IIS host, with a DC in inventory)."
+
+- name: Create the Kerberoastable service account with an SPN (on the DC)
+  microsoft.ad.user:
+    name: "{{ vuln_iis_kerberoast_account }}"
+    firstname: "Service"
+    surname: "IIS"
+    password: "{{ vuln_iis_kerberoast_password }}"
+    password_never_expires: true
+    state: present
+    spn:
+      set:
+        - "{{ vuln_iis_kerberoast_spn }}"
+    domain_username: "{{ vuln_iis_kerberoast_domain_admin_user }}"
+    domain_password: "{{ vuln_iis_kerberoast_domain_admin_password }}"
+  delegate_to: "{{ vuln_iis_kerberoast_dc_host }}"
+
+- name: Grant the service account batch/service logon rights on the IIS host
+  ansible.windows.win_user_right:
+    name: "{{ item }}"
+    users:
+      - "{{ vuln_iis_kerberoast_domain_netbios }}\\{{ vuln_iis_kerberoast_account }}"
+    action: add
+  loop:
+    - SeBatchLogonRight
+    - SeServiceLogonRight
+
+- name: Add the service account to local IIS_IUSRS (worker process needs its folder ACLs)
+  ansible.windows.win_shell: |
+    $acct = '{{ vuln_iis_kerberoast_domain_netbios }}\{{ vuln_iis_kerberoast_account }}'
+    $members = (net localgroup IIS_IUSRS) -join "`n"
+    if ($members -notmatch [regex]::Escape($acct)) {
+      net localgroup IIS_IUSRS $acct /add | Out-Null
+      'added'
+    } else { 'present' }
+  register: vuln_kerb_grp
+  changed_when: "'added' in vuln_kerb_grp.stdout"
+
+- name: Run the IIS app pool under the service account
+  ansible.windows.win_shell: |
+    Import-Module WebAdministration
+    $pool = '{{ vuln_iis_kerberoast_app_pool }}'
+    # Toggle the identity (default -> specific) so the config genuinely changes. WAS disables a pool
+    # whose identity ever failed to log on and will not re-validate an identical re-write, so an
+    # idempotent set alone can leave the pool stuck 'disabled'; the toggle forces a fresh logon.
+    Set-ItemProperty "IIS:\AppPools\$pool" -Name processModel.identityType -Value ApplicationPoolIdentity
+    Start-Sleep -Seconds 1
+    Set-ItemProperty "IIS:\AppPools\$pool" -Name processModel.identityType -Value SpecificUser
+    Set-ItemProperty "IIS:\AppPools\$pool" -Name processModel.userName -Value '{{ vuln_iis_kerberoast_domain_netbios }}\{{ vuln_iis_kerberoast_account }}'
+    Set-ItemProperty "IIS:\AppPools\$pool" -Name processModel.password -Value '{{ vuln_iis_kerberoast_password }}'
+    Set-ItemProperty "IIS:\AppPools\$pool" -Name processModel.loadUserProfile -Value $false
+    Start-WebAppPool $pool -ErrorAction SilentlyContinue
+    'set'
+  register: vuln_kerb_pool
+  changed_when: "'set' in vuln_kerb_pool.stdout"
+  no_log: true
+
+- name: Verify the site answers under the new identity
+  ansible.windows.win_uri:
+    url: "http://localhost/"
+    status_code: 200
+    return_content: false
+  register: vuln_kerb_up
+  retries: 10
+  delay: 6
+  until: vuln_kerb_up.status_code == 200
+
+- name: Scenario note (detection / prevention)
+  ansible.builtin.debug:
+    msg: >-
+      Service account {{ vuln_iis_kerberoast_domain_netbios }}\{{ vuln_iis_kerberoast_account }} has SPN
+      {{ vuln_iis_kerberoast_spn }} and runs the app pool -> Kerberoastable. The TGS request + offline
+      crack are performed by the range red-team tooling. DETECT: Security 4769 for the SPN with RC4
+      (ticket encryption 0x17), especially a single account requesting many SPNs. PREVENT: use a gMSA
+      or a 25+ char random password, enforce AES-only, and alert on 4769 RC4 service-ticket requests.

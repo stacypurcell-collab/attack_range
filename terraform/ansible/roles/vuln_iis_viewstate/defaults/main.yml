@@ -1,0 +1,15 @@
+---
+# vuln_iis_viewstate -- pins a STATIC, publicly-known machineKey into the IIS site's web.config.
+# With known validation/decryption keys, ASP.NET ViewState becomes forgeable, enabling the classic
+# ViewState insecure-deserialization RCE (ATT&CK T1190 -> T1059) that red-teamers exercise with
+# tools such as ysoserial.net. This role only plants the misconfiguration; it ships no gadget or
+# payload. The keys below are intentionally NON-SECRET lab values -- never reuse them anywhere real.
+
+vuln_iis_viewstate_site_path: 'C:\inetpub\wwwroot'
+vuln_iis_viewstate_validation: "SHA1"
+vuln_iis_viewstate_decryption: "AES"
+
+# Static, intentionally-exposed LAB keys (documented as public). validationKey = 128 hex (64 bytes),
+# decryptionKey = 48 hex (24 bytes). Do NOT use these values outside an isolated range.
+vuln_iis_viewstate_validation_key: "1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF"
+vuln_iis_viewstate_decryption_key: "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF"

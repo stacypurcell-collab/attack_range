@@ -1,0 +1,56 @@
+---
+# Plants a static machineKey (misconfiguration). No exploit/gadget is shipped; ViewState forging
+# and payload generation are performed by the range red-team tooling (e.g. ysoserial.net on Kali).
+
+- name: Assert a Windows host
+  ansible.builtin.assert:
+    that:
+      - ansible_os_family == "Windows"
+    fail_msg: "vuln_iis_viewstate targets Windows Server (IIS + classic ASP.NET)."
+
+- name: Plant the static machineKey into the site web.config
+  ansible.windows.win_shell: |
+    $p = '{{ vuln_iis_viewstate_site_path }}\web.config'
+    if (-not (Test-Path $p)) {
+      '<?xml version="1.0" encoding="UTF-8"?><configuration><system.web></system.web></configuration>' |
+        Set-Content -Path $p -Encoding UTF8
+    }
+    [xml]$x = Get-Content $p
+    if (-not $x.configuration) { throw "web.config has no <configuration> root" }
+    $sw = $x.configuration.SelectSingleNode('system.web')
+    if (-not $sw) { $sw = $x.CreateElement('system.web'); $x.configuration.AppendChild($sw) | Out-Null }
+    $mk = $sw.SelectSingleNode('machineKey')
+    if (-not $mk) { $mk = $x.CreateElement('machineKey'); $sw.AppendChild($mk) | Out-Null }
+    $mk.SetAttribute('validationKey','{{ vuln_iis_viewstate_validation_key }}')
+    $mk.SetAttribute('decryptionKey','{{ vuln_iis_viewstate_decryption_key }}')
+    $mk.SetAttribute('validation','{{ vuln_iis_viewstate_validation }}')
+    $mk.SetAttribute('decryption','{{ vuln_iis_viewstate_decryption }}')
+    $x.Save($p)
+    'set'
+  register: vuln_vs_set
+  changed_when: "'set' in vuln_vs_set.stdout"
+
+- name: Restart IIS to apply the new machineKey
+  ansible.windows.win_shell: iisreset /restart
+  changed_when: true
+
+- name: Verify the site still answers
+  ansible.windows.win_uri:
+    url: "http://localhost/"
+    status_code: 200
+    return_content: false
+  register: vuln_vs_up
+  retries: 6
+  delay: 5
+  until: vuln_vs_up.status_code == 200
+  ignore_errors: true
+
+- name: Scenario note (detection / prevention)
+  ansible.builtin.debug:
+    msg: >-
+      Static machineKey planted in web.config -> ViewState is forgeable, enabling ASP.NET
+      insecure-deserialization RCE (exercised by the range red-team tooling, e.g. ysoserial.net).
+      DETECT: w3wp.exe spawning cmd/powershell (Sysmon 1); repeated __VIEWSTATE POSTs; .NET
+      deserialization / ViewState MAC errors in the Application event log. PREVENT: let ASP.NET
+      auto-generate the machineKey, rotate keys, keep AES + ViewState MAC on, and keep keys out of
+      source control.

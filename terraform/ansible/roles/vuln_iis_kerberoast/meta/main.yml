@@ -1,0 +1,13 @@
+---
+galaxy_info:
+  author: SAR range
+  description: >-
+    Makes the IIS host Kerberoastable (T1558.003): creates a domain service account with an SPN and
+    runs the app pool under it. Range target configuration only; performs no attack.
+  license: MIT
+  min_ansible_version: "2.12"
+  platforms:
+    - name: Windows
+      versions:
+        - all
+dependencies: []

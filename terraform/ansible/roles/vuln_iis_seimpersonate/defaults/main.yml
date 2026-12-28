@@ -1,0 +1,15 @@
+---
+# vuln_iis_seimpersonate -- confirms the IIS application-pool identity retains
+# SeImpersonatePrivilege (the Windows default), the precondition for the "potato" family of
+# local privilege escalations (PrintSpoofer, RoguePotato, JuicyPotato) from an app-pool/service
+# context to SYSTEM. This role only VERIFIES and documents the default condition for the range --
+# it ships no exploit and weakens nothing beyond leaving the OS default in place. Exploitation is
+# driven by the range's red-team tooling (Kali/ARTEX), never by this role.
+
+# App pool whose identity should hold the privilege. 'ApplicationPoolIdentity' is the default and
+# a member of the SERVICE group (S-1-5-6), which holds SeImpersonatePrivilege.
+vuln_iis_seimpersonate_app_pool: "DefaultAppPool"
+
+# Fail the play if the privilege is NOT assigned to the Service principals (i.e. someone hardened
+# it away). Set false to make the check advisory only.
+vuln_iis_seimpersonate_assert: true

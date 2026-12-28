@@ -17,6 +17,10 @@ terraform/ansible/roles/*
 !terraform/ansible/roles/vectr_server/
 !terraform/ansible/roles/vuln_php/
 !terraform/ansible/roles/vuln_iis_aspnet/
+!terraform/ansible/roles/vuln_iis_seimpersonate/
+!terraform/ansible/roles/vuln_iis_upload/
+!terraform/ansible/roles/vuln_iis_viewstate/
+!terraform/ansible/roles/vuln_iis_kerberoast/
 !terraform/ansible/roles/ad_certificate_services/
 !terraform/ansible/roles/windows_freeze_updates/
 terraform/ansible/artifacts/*
@@ -70,6 +74,9 @@ terraform/aws2/backend.tf
 *.tfstate.*
 *.terraform*
 *state*
+# Re-include the viewstate role: its name contains 'state', so the *state* rule above caught it.
+!terraform/ansible/roles/vuln_iis_viewstate/
+!terraform/ansible/roles/vuln_iis_viewstate/**
 
 # Crash log files
 crash.log

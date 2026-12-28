@@ -1,0 +1,70 @@
+---
+# Deploys an insecure upload handler (benign code). No web shell is shipped; the uploaded payload
+# comes from the range red-team tooling. Uploaded .aspx executes because the site's handler
+# mappings are inherited by the upload directory (IIS default).
+
+- name: Assert a Windows host
+  ansible.builtin.assert:
+    that:
+      - ansible_os_family == "Windows"
+    fail_msg: "vuln_iis_upload targets Windows Server (IIS + classic ASP.NET)."
+
+- name: Create the upload directory under the site root
+  ansible.windows.win_file:
+    path: "{{ vuln_iis_upload_site_path }}\\{{ vuln_iis_upload_dir }}"
+    state: directory
+
+- name: Grant the app-pool identity write access to the upload directory
+  ansible.windows.win_acl:
+    path: "{{ vuln_iis_upload_site_path }}\\{{ vuln_iis_upload_dir }}"
+    user: "IIS AppPool\\{{ vuln_iis_upload_app_pool }}"
+    rights: Modify
+    type: allow
+    state: present
+    inherit: ContainerInherit, ObjectInherit
+    propagation: None
+
+- name: Deploy the insecure upload handler (benign; no validation)
+  ansible.windows.win_copy:
+    dest: "{{ vuln_iis_upload_site_path }}\\{{ vuln_iis_upload_page }}"
+    content: |
+      <%@ Page Language="C#" %>
+      <script runat="server">
+        protected void DoUpload(object sender, EventArgs e) {
+          if (up.HasFile) {
+            // Intentionally insecure: keeps the original filename, performs no extension,
+            // content-type, or size validation, and writes into a script-executing directory.
+            string dir = Server.MapPath("~/{{ vuln_iis_upload_dir }}/");
+            up.SaveAs(dir + up.FileName);
+            msg.Text = "Stored: {{ vuln_iis_upload_dir }}/" + up.FileName;
+          }
+        }
+      </script>
+      <!doctype html>
+      <html><head><title>Range Document Upload</title></head><body>
+        <h1>Document upload</h1>
+        <form runat="server">
+          <asp:FileUpload id="up" runat="server" />
+          <asp:Button Text="Upload" OnClick="DoUpload" runat="server" />
+          <p><asp:Label id="msg" runat="server" /></p>
+        </form>
+      </body></html>
+
+- name: Verify the upload page answers
+  ansible.windows.win_uri:
+    url: "http://localhost/{{ vuln_iis_upload_page }}"
+    status_code: 200
+    return_content: false
+  register: vuln_upload_up
+  retries: 6
+  delay: 5
+  until: vuln_upload_up.status_code == 200
+
+- name: Scenario note (detection / prevention)
+  ansible.builtin.debug:
+    msg: >-
+      Insecure upload live at /{{ vuln_iis_upload_page }} -> writes to /{{ vuln_iis_upload_dir }}/
+      with script execution inherited. Web-shell drop/exec is performed by the range red-team tooling.
+      DETECT: Sysmon 11 (new .aspx/.asmx under {{ vuln_iis_upload_dir }}), Sysmon 1 (w3wp.exe spawning
+      cmd/powershell), Zeek http POST to the page then a GET of the new file. PREVENT: allow-list upload
+      types, store outside the webroot, and disable execution on upload directories.
