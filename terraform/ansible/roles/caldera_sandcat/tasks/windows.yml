@@ -1,0 +1,40 @@
+---
+- name: Create the Caldera agent directory
+  ansible.windows.win_file:
+    path: "{{ caldera_sandcat_win_dir }}"
+    state: directory
+
+# The Caldera server compiles the agent on demand; the file/platform headers select the build.
+# force: false keeps this idempotent -- the binary is fetched once.
+- name: Download the Sandcat agent
+  ansible.windows.win_get_url:
+    url: "{{ caldera_sandcat_server }}/file/download"
+    dest: "{{ caldera_sandcat_win_exe }}"
+    headers:
+      file: sandcat.go
+      platform: windows
+    force: false
+
+- name: Install a scheduled task to run Sandcat at boot (SYSTEM)
+  community.windows.win_scheduled_task:
+    name: "{{ caldera_sandcat_win_task }}"
+    description: "MITRE Caldera Sandcat emulation agent (attack_range)"
+    username: SYSTEM
+    run_level: highest
+    actions:
+      - path: "{{ caldera_sandcat_win_exe }}"
+        arguments: "-server {{ caldera_sandcat_server }} -group {{ caldera_sandcat_group }}"
+    triggers:
+      - type: boot
+    state: present
+    enabled: true
+
+- name: Start Sandcat now if it is not already running
+  ansible.windows.win_shell: |
+    if (-not (Get-Process -Name sandcat -ErrorAction SilentlyContinue)) {
+      Start-ScheduledTask -TaskName '{{ caldera_sandcat_win_task }}'
+      Start-Sleep -Seconds 3
+      'started'
+    } else { 'running' }
+  register: caldera_sandcat_win_run
+  changed_when: "'started' in caldera_sandcat_win_run.stdout"

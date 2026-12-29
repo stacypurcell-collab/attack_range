@@ -1,0 +1,17 @@
+---
+galaxy_info:
+  author: SAR range
+  description: >-
+    Deploys the MITRE Caldera Sandcat emulation agent to a range endpoint (Windows via a boot
+    scheduled task, Linux via a systemd service) and points it at the Caldera C2 on the kali node.
+    Assume-breach setup for detection testing; runs no exploitation itself.
+  license: MIT
+  min_ansible_version: "2.12"
+  platforms:
+    - name: Windows
+      versions:
+        - all
+    - name: Ubuntu
+      versions:
+        - all
+dependencies: []

@@ -1,0 +1,20 @@
+---
+# caldera_sandcat -- deploys the MITRE Caldera Sandcat emulation agent to a range endpoint and runs
+# it persistently, so the Caldera operator can execute ATT&CK abilities against the host and the
+# range's detections (Splunk / Sysmon / Zeek) can be exercised. This is "assume breach" setup: the
+# agent is placed over the normal admin channel, beacons to the C2, and only runs the abilities the
+# operator sends from the Caldera console. It performs no exploitation itself.
+
+# Caldera C2 server -- the kali node runs it on :8888.
+caldera_sandcat_server: "http://10.0.2.16:8888"
+# Agent group tag. Caldera operations target a group; 'red' is the default operator group.
+caldera_sandcat_group: "red"
+
+# Windows install location + persistence.
+caldera_sandcat_win_dir: 'C:\Program Files\Caldera'
+caldera_sandcat_win_exe: 'C:\Program Files\Caldera\sandcat.exe'
+caldera_sandcat_win_task: "CalderaSandcat"
+
+# Linux install location.
+caldera_sandcat_linux_dir: "/opt/caldera-agent"
+caldera_sandcat_linux_bin: "/opt/caldera-agent/sandcat"

@@ -1,0 +1,16 @@
+# Supplemental play: deploy Caldera Sandcat emulation agents to the range's targets.
+#
+# Run this AFTER a full build, once the Caldera server is up on the kali node (kali_bootstrap
+# installs and starts it). It is a post-build step rather than a role on each node because the
+# agent binary is downloaded from the Caldera server, which -- on a fresh build -- comes up after
+# the Windows/Linux targets are provisioned.
+#
+# Usage (from the attack_range container, with the generated inventory):
+#   ansible-playbook -i inventory.yaml deploy_sandcat.yml
+#
+# Assume-breach setup for detection testing: the agent beacons to the C2 and only runs the
+# abilities an operator sends from the Caldera console. It performs no exploitation itself.
+- hosts: iis:dc:win:php
+  gather_facts: true
+  roles:
+    - caldera_sandcat

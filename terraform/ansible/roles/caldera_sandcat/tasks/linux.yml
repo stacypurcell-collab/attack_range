@@ -1,0 +1,50 @@
+---
+- name: Create the Caldera agent directory
+  become: true
+  ansible.builtin.file:
+    path: "{{ caldera_sandcat_linux_dir }}"
+    state: directory
+    mode: "0755"
+
+# The Caldera server compiles the agent on demand; the file/platform headers select the build.
+# force: false keeps this idempotent -- the binary is fetched once.
+- name: Download the Sandcat agent
+  become: true
+  ansible.builtin.get_url:
+    url: "{{ caldera_sandcat_server }}/file/download"
+    dest: "{{ caldera_sandcat_linux_bin }}"
+    headers:
+      file: sandcat.go
+      platform: linux
+    mode: "0755"
+    force: false
+
+- name: Install the Sandcat systemd service
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/caldera-sandcat.service
+    mode: "0644"
+    content: |
+      # Managed by attack_range caldera_sandcat
+      [Unit]
+      Description=MITRE Caldera Sandcat emulation agent (attack_range)
+      After=network-online.target
+      Wants=network-online.target
+
+      [Service]
+      Type=simple
+      ExecStart={{ caldera_sandcat_linux_bin }} -server {{ caldera_sandcat_server }} -group {{ caldera_sandcat_group }} -v
+      Restart=always
+      RestartSec=10
+
+      [Install]
+      WantedBy=multi-user.target
+  register: caldera_sandcat_linux_unit
+
+- name: Enable and start Sandcat
+  become: true
+  ansible.builtin.systemd:
+    name: caldera-sandcat
+    state: "{{ 'restarted' if caldera_sandcat_linux_unit.changed else 'started' }}"
+    enabled: true
+    daemon_reload: true

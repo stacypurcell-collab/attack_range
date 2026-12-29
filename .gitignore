@@ -22,6 +22,7 @@ terraform/ansible/roles/*
 !terraform/ansible/roles/vuln_iis_viewstate/
 !terraform/ansible/roles/vuln_iis_kerberoast/
 !terraform/ansible/roles/detect_iis_webshell/
+!terraform/ansible/roles/caldera_sandcat/
 !terraform/ansible/roles/ad_certificate_services/
 !terraform/ansible/roles/windows_freeze_updates/
 terraform/ansible/artifacts/*
