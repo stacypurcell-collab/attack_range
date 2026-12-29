@@ -23,8 +23,22 @@ Attack Range uses it directly and does not install it from Ansible Galaxy.
    (`ens4` becomes `eth0`) and the Debian image's netplan config stops applying, so without
    this the VM comes back from the reboot with no network.
 7. Reboots and checks that the host now reports Kali.
+8. Installs **MITRE Caldera** (the Kali `caldera` package) and runs it as a `caldera.service`
+   systemd unit under the packaged `_caldera` user. This step is idempotent and also runs on an
+   already-converted host, so Caldera can be added to a live range without a rebuild
+   (`--tags caldera`).
 
 Expect the conversion to add roughly 15–30 minutes to the build.
+
+## MITRE Caldera
+
+The adversary-emulation server for driving ATT&CK-mapped operations against the range's Windows
+targets. The web UI listens on **`http://<kali-ip>:8888`**. With `kali_bootstrap_caldera_insecure`
+(default `true`) the service starts `server.py --insecure`, which uses the packaged
+`conf/default.yml` with the known lab logins **`red` / `admin`** and **`blue` / `admin`**. Set the
+variable to `false` to have Caldera generate `conf/local.yml` with random credentials on first
+start (printed to `journalctl -u caldera`) instead. Set `kali_bootstrap_install_caldera: false` to
+skip Caldera entirely.
 
 ## Variables
 
@@ -32,6 +46,9 @@ See `defaults/main.yml`. The most useful one:
 
 - `kali_bootstrap_metapackages`: `[kali-linux-headless]` by default. Use `[kali-linux-core]` for a
   quicker, minimal build, or `[kali-linux-default]` for the full tool set.
+- `kali_bootstrap_install_caldera` (default `true`): install and enable MITRE Caldera.
+- `kali_bootstrap_caldera_insecure` (default `true`): use the known lab logins on `:8888` instead of
+  randomly generated ones.
 
 ## Usage
 

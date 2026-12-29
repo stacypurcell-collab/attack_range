@@ -17,6 +17,14 @@ kali_bootstrap_marker: /etc/kali_bootstrap_done
 kali_bootstrap_log: /var/log/kali_bootstrap.log
 kali_bootstrap_tmpdir: /var/tmp/kali_bootstrap
 
+# MITRE Caldera adversary-emulation server (Kali 'caldera' package). Installed and run as a systemd
+# service so the range red team can drive ATT&CK-mapped operations against the Windows targets.
+kali_bootstrap_install_caldera: true
+# --insecure uses the packaged conf/default.yml: web UI on :8888 with known lab logins
+# (red/admin, blue/admin). Set false to have Caldera generate conf/local.yml with random
+# credentials on first start (printed to the journal) instead.
+kali_bootstrap_caldera_insecure: true
+
 # Long-running apt steps run asynchronously so SSH restarts during the upgrade don't break the play.
 kali_bootstrap_apt_timeout: 5400
 kali_bootstrap_apt_lock_timeout: 900

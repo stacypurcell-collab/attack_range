@@ -276,3 +276,52 @@
       # Managed by attack_range kali_bootstrap
       [Service]
       WorkingDirectory=/usr/share/metasploit-framework
+
+# --- MITRE Caldera adversary-emulation server ------------------------------------------------
+# Installs the Kali 'caldera' package and runs server.py as a systemd service under the packaged
+# _caldera user. With --insecure the web UI listens on :8888 with lab logins red/admin, blue/admin.
+# Runs on every converged Kali host (idempotent); gated so it is skipped before the conversion
+# completes. Tag 'caldera' lets this be applied on its own: --tags caldera.
+- name: Install and enable MITRE Caldera
+  when:
+    - kali_bootstrap_install_caldera | bool
+    - ansible_facts['distribution'] == 'Kali'
+  become: true
+  tags: [caldera]
+  block:
+    - name: Install the caldera package
+      ansible.builtin.apt:
+        name: caldera
+        state: present
+        update_cache: true
+        lock_timeout: "{{ kali_bootstrap_apt_lock_timeout }}"
+
+    - name: Install the Caldera systemd service
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/caldera.service
+        mode: "0644"
+        content: |
+          # Managed by attack_range kali_bootstrap
+          [Unit]
+          Description=MITRE Caldera adversary-emulation server
+          After=network-online.target
+          Wants=network-online.target
+
+          [Service]
+          Type=simple
+          User=_caldera
+          WorkingDirectory=/usr/share/caldera
+          ExecStart=/usr/bin/python3 /usr/share/caldera/server.py{{ ' --insecure' if kali_bootstrap_caldera_insecure | bool else '' }}
+          Restart=on-failure
+          RestartSec=10
+
+          [Install]
+          WantedBy=multi-user.target
+      register: kali_bootstrap_caldera_unit
+
+    - name: Enable and start Caldera
+      ansible.builtin.systemd:
+        name: caldera
+        state: "{{ 'restarted' if kali_bootstrap_caldera_unit.changed else 'started' }}"
+        enabled: true
+        daemon_reload: true
