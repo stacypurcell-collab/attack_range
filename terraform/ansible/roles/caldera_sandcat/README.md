@@ -57,7 +57,15 @@ Confirm from the hosts (authoritative, independent of the Caldera API):
 # Linux:   systemctl is-active caldera-sandcat ; ss -tnp | grep 8888
 ```
 
-> **Note (Kali packaging):** in Kali's `caldera` 5.3.0 the operator API (`/api/v2/agents`) can
-> return HTTP 500 due to an `aiohttp-security` / Python version skew, which also affects the UI
-> agents view. The agents still beacon and run abilities; the host-side checks above are the
-> reliable confirmation until the server-side issue is resolved.
+Once the Caldera server is reachable, the operator API lists them:
+
+```
+curl -s -H "KEY: <api_key_red>" http://10.0.2.16:8888/api/v2/agents \
+  | jq '.[] | {host, platform, group, paw}'
+```
+
+> **Note (Kali packaging):** Kali's `caldera` 5.3.0 reads the identity policy by an old
+> `aiohttp-security` string key, so with `aiohttp-security` 0.5.0 every authenticated `/api/v2`
+> call 500s and the UI cannot list agents. The `kali_bootstrap` role backports the upstream fix
+> (`aiohttp_security_api.IDENTITY_KEY`), so a range built from this repo does not hit this. The
+> host-side checks above remain the ground-truth confirmation regardless.

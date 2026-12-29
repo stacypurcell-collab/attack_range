@@ -40,6 +40,13 @@ variable to `false` to have Caldera generate `conf/local.yml` with random creden
 start (printed to `journalctl -u caldera`) instead. Set `kali_bootstrap_install_caldera: false` to
 skip Caldera entirely.
 
+The role also **backports one upstream fix** to the packaged source: Kali's `caldera` 5.3.0 looks up
+the identity policy by the string key `'aiohttp_security_identity_policy'`, which `aiohttp-security`
+0.5.0 moved to an `AppKey`, so every authenticated `/api/v2` call returns HTTP 500 and the UI cannot
+list agents. The fix (already on `mitre/caldera` master) swaps the lookup to
+`aiohttp_security_api.IDENTITY_KEY`. The task is idempotent and should be dropped once Kali ships a
+`caldera` package that includes it.
+
 ## Variables
 
 See `defaults/main.yml`. The most useful one:

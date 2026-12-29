@@ -296,6 +296,19 @@
         update_cache: true
         lock_timeout: "{{ kali_bootstrap_apt_lock_timeout }}"
 
+    # Backport of the upstream fix (mitre/caldera master): Caldera 5.3.0 reads the identity policy
+    # by the string key 'aiohttp_security_identity_policy', but aiohttp-security 0.5.0 (shipped by
+    # Kali rolling) moved it to an AppKey, so every authenticated /api/v2 call 500s and the UI cannot
+    # list agents. Master already uses aiohttp_security_api.IDENTITY_KEY (the alias is imported in the
+    # same file). Idempotent -- the regexp stops matching once replaced. Drop this task once Kali
+    # ships a caldera package new enough to include the fix.
+    - name: Backport the aiohttp-security 0.5.0 identity-policy fix
+      ansible.builtin.replace:
+        path: /usr/share/caldera/app/service/auth_svc.py
+        regexp: "request\\.config_dict\\.get\\('aiohttp_security_identity_policy'\\)"
+        replace: "request.config_dict.get(aiohttp_security_api.IDENTITY_KEY)"
+      register: kali_bootstrap_caldera_authfix
+
     - name: Install the Caldera systemd service
       ansible.builtin.copy:
         dest: /etc/systemd/system/caldera.service
@@ -322,6 +335,6 @@
     - name: Enable and start Caldera
       ansible.builtin.systemd:
         name: caldera
-        state: "{{ 'restarted' if kali_bootstrap_caldera_unit.changed else 'started' }}"
+        state: "{{ 'restarted' if (kali_bootstrap_caldera_unit.changed or kali_bootstrap_caldera_authfix.changed) else 'started' }}"
         enabled: true
         daemon_reload: true
