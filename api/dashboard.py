@@ -84,6 +84,7 @@ ROLE_SERVICE_PORTS: Dict[str, List[Dict[str, Any]]] = {
     "artex_server": [{"name": "ARTEX console", "port": 8787, "scheme": "http"}],
     "ace_server": [{"name": "ACE frontend", "port": 5173, "scheme": "http"}],
     "vectr_server": [{"name": "VECTR", "port": 8081, "scheme": "https"}],
+    "kali_bootstrap": [{"name": "Caldera", "port": 8888, "scheme": "http"}],
 }
 
 

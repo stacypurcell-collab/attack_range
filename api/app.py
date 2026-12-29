@@ -1268,10 +1268,13 @@ def load_default_credentials_from_config(config_path: str) -> Optional[List[Dict
                 credentials.append({"service": "RDP", "server": name, "username": un, "password": attack_range_password})
 
             for role in server.get("roles") or []:
-                if not isinstance(role, dict):
+                # Roles may be bare strings (e.g. "kali_bootstrap") or dicts with vars.
+                if isinstance(role, str):
+                    role_name, vars_ = role, {}
+                elif isinstance(role, dict):
+                    role_name, vars_ = role.get("role"), (role.get("vars") or {})
+                else:
                     continue
-                role_name = role.get("role")
-                vars_ = role.get("vars") or {}
 
                 if role_name == "P4T12ICK.ludus_ar_splunk" and "splunk" not in seen:
                     seen.add("splunk")
@@ -1300,6 +1303,18 @@ def load_default_credentials_from_config(config_path: str) -> Optional[List[Dict
                     credentials.append({"service": "VECTR", "server": name, "username": "admin",
                                         "password": "11_ThisIsTheFirstPassword_11",
                                         "note": "install default \u2014 change in profile menu"})
+                elif role_name == "kali_bootstrap" and "caldera" not in seen:
+                    # kali_bootstrap installs MITRE Caldera on the Kali box. With --insecure
+                    # (kali_bootstrap_caldera_insecure, default true) it uses the packaged default
+                    # logins on :8888; otherwise Caldera generates random creds on first start, which
+                    # we cannot surface here.
+                    install = vars_.get("kali_bootstrap_install_caldera", True)
+                    insecure = vars_.get("kali_bootstrap_caldera_insecure", True)
+                    if install and insecure:
+                        seen.add("caldera")
+                        credentials.append({"service": "Caldera", "server": name, "username": "red",
+                                            "password": "admin",
+                                            "note": "operator login on :8888 (blue/admin for the defender view)"})
 
         return credentials if credentials else None
     except Exception as e:
