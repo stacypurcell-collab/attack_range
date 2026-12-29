@@ -3,8 +3,14 @@
 # Clones the public ARTEX repo, writes a root-only .env (without the Anthropic key), builds the
 # images (two stages: the stack, then the build-only sandbox images the runner uses per task),
 # and starts ARTEX through artex-up, which pulls the key from Secret Manager at start time.
+#
+# Every task is tagged `bake` or `boot` for the golden-image (Packer) path. `bake` tasks are
+# host-independent and go into the image (Docker, the pinned ARTEX source, the slow two-stage
+# build). `boot` tasks are per-range and run at range build (generate secrets, write .env,
+# start). A full run with no tag filter keeps the original behaviour. See docs/golden_images.md.
 
 - name: Install prerequisites
+  tags: [bake]
   become: true
   ansible.builtin.apt:
     name:
@@ -24,6 +30,7 @@
 # --- Docker Engine + Compose plugin (Docker's apt repo) ---------------------------------
 
 - name: Create the apt keyrings directory
+  tags: [bake]
   become: true
   ansible.builtin.file:
     path: /etc/apt/keyrings
@@ -31,6 +38,7 @@
     mode: "0755"
 
 - name: Add Docker's apt signing key
+  tags: [bake]
   become: true
   ansible.builtin.get_url:
     url: https://download.docker.com/linux/ubuntu/gpg
@@ -38,6 +46,7 @@
     mode: "0644"
 
 - name: Add Docker's apt repository
+  tags: [bake]
   become: true
   ansible.builtin.apt_repository:
     repo: >-
@@ -48,6 +57,7 @@
     state: present
 
 - name: Install Docker Engine, the Compose plugin and buildx
+  tags: [bake]
   become: true
   ansible.builtin.apt:
     name:
@@ -64,6 +74,7 @@
   until: artex_server_apt_docker is succeeded
 
 - name: Start and enable Docker
+  tags: [bake]
   become: true
   ansible.builtin.service:
     name: docker
@@ -73,6 +84,7 @@
 # --- Secret Manager helper --------------------------------------------------------------
 
 - name: Install the artex-secret helper
+  tags: [bake]
   become: true
   ansible.builtin.template:
     src: artex-secret.j2
@@ -82,6 +94,7 @@
     mode: "0700"
 
 - name: Verify the VM can read the Anthropic key from Secret Manager
+  tags: [boot]
   become: true
   ansible.builtin.shell:
     cmd: /usr/local/sbin/artex-secret "{{ artex_server_anthropic_secret }}" > /dev/null
@@ -92,6 +105,7 @@
 # --- Source: clone the public ARTEX repo ------------------------------------------------
 
 - name: Clone or update the ARTEX repo
+  tags: [bake]
   become: true
   ansible.builtin.git:
     repo: "{{ artex_server_repo }}"
@@ -106,6 +120,7 @@
 # --- Configuration ----------------------------------------------------------------------
 
 - name: Create the ARTEX secrets directory
+  tags: [boot]
   become: true
   ansible.builtin.file:
     path: /etc/artex
@@ -115,6 +130,7 @@
     mode: "0700"
 
 - name: Generate the Postgres password, runner token and secret key once
+  tags: [boot]
   become: true
   ansible.builtin.shell:
     cmd: umask 077 && openssl rand -hex 32 > /etc/artex/{{ item }}
@@ -125,6 +141,7 @@
     - secret_key
 
 - name: Read the generated secrets
+  tags: [boot]
   become: true
   ansible.builtin.slurp:
     src: /etc/artex/{{ item }}
@@ -136,6 +153,7 @@
   no_log: true
 
 - name: Write ARTEX's .env (no Anthropic key)
+  tags: [boot]
   become: true
   ansible.builtin.template:
     src: env.j2
@@ -151,7 +169,36 @@
 
 # --- Build and start --------------------------------------------------------------------
 
+# Golden-image bake only: `docker compose build` interpolates docker-compose.yml, where
+# POSTGRES_PASSWORD is `${POSTGRES_PASSWORD:?...}` (the build fails if it is unset). Write a
+# throwaway .env so the build can run. The real, per-range secrets are generated and written
+# at boot (the boot tasks above), which overwrites this file before ARTEX ever starts. Guarded
+# by artex_server_bake_only so a normal full run never clobbers the real .env written above.
+- name: Write a throwaway .env so the image build can interpolate (bake only)
+  tags: [bake]
+  become: true
+  ansible.builtin.copy:
+    dest: "{{ artex_server_dir }}/.env"
+    owner: root
+    group: root
+    mode: "0600"
+    content: |
+      # PLACEHOLDER for the Packer image build only. Overwritten with real
+      # per-range secrets at boot (attack_range artex_server boot tasks).
+      ARTEX_BIND_ADDR={{ artex_server_bind_addr }}
+      POSTGRES_USER=artex
+      POSTGRES_PASSWORD=bake-placeholder-not-a-real-secret
+      POSTGRES_DB=artex
+      ARTEX_RUNNER_TOKEN=bakeplaceholderbakeplaceholderbakeplaceholderbake00
+      ARTEX_SECRET_KEY=bakeplaceholderbakeplaceholderbakeplaceholderbake00
+      ARTEX_LLM_PROVIDER={{ artex_server_llm_provider }}
+      ARTEX_LLM_MODEL={{ artex_server_llm_model }}
+      ARTEX_VERSION={{ artex_server_version }}
+      ARTEX_REVISION={{ artex_server_version }}
+  when: artex_server_bake_only | default(false) | bool
+
 - name: Build the ARTEX images (slow on first run)
+  tags: [bake]
   become: true
   ansible.builtin.shell:
     cmd: |
@@ -165,6 +212,7 @@
   changed_when: true
 
 - name: Install the artex-up launcher
+  tags: [bake]
   become: true
   ansible.builtin.template:
     src: artex-up.j2
@@ -174,6 +222,7 @@
     mode: "0700"
 
 - name: Install the artex systemd unit
+  tags: [bake]
   become: true
   ansible.builtin.template:
     src: artex.service.j2
@@ -183,14 +232,18 @@
     mode: "0644"
 
 - name: Enable and (re)start ARTEX
+  tags: [boot]
   become: true
-  ansible.builtin.systemd_service:
+  # `systemd` (not the 2.17+ `systemd_service` alias): the Packer bake runs the distro's older
+  # ansible, which resolves every task's module at parse time even for skipped boot tasks.
+  ansible.builtin.systemd:
     name: artex
     enabled: true
     state: restarted
     daemon_reload: true
 
 - name: Wait for the ARTEX console
+  tags: [boot]
   ansible.builtin.uri:
     url: http://127.0.0.1:8787/api/health
     status_code: 200
@@ -202,6 +255,7 @@
 # --- First-run setup token (operator finishes setup in the UI) --------------------------
 
 - name: Read the one-time setup token from the logs
+  tags: [boot]
   become: true
   ansible.builtin.shell:
     cmd: set -o pipefail; docker compose logs artex 2>&1 | grep -i 'setup token' | tail -1
@@ -212,6 +266,7 @@
   failed_when: false
 
 - name: Show how to finish ARTEX setup
+  tags: [boot]
   ansible.builtin.debug:
     msg:
       - "ARTEX is up. Open the console on port 8787 of this host over the range VPN."

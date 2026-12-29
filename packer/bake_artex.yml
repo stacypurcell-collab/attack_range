@@ -1,0 +1,13 @@
+---
+# Packer bake entrypoint for the ARTEX golden image. Applies the artex_server role's
+# bake-tagged tasks (Docker, the pinned ARTEX source, the two-stage image build) to the
+# builder VM. The boot-tagged tasks (secrets, .env, start) run later at range build with
+# --skip-tags bake. Invoked by packer/artex.pkr.hcl with:
+#   --tags bake --extra-vars 'artex_server_bake_only=true artex_server_version=<sha>'
+# See docs/golden_images.md.
+- name: Bake the ARTEX golden image
+  hosts: all
+  become: true
+  gather_facts: true
+  roles:
+    - role: artex_server

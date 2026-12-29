@@ -63,6 +63,22 @@ sudo docker compose -f /opt/artex/docker-compose.yml logs artex | grep "Setup to
 ARTEX is offensive tooling: it runs real exploit tools and spawns sandbox containers. Run it only in
 an authorized, isolated range.
 
+## Golden image (Packer)
+
+Every task is tagged `bake` or `boot` so the slow, host-independent work (Docker, the pinned ARTEX
+source, the two-stage `docker compose build`) can be pre-baked into a reusable GCP image, leaving
+only per-range work (secrets, `.env`, start) at range build:
+
+- **Bake:** `ansible-playbook … --tags bake -e artex_server_bake_only=true -e artex_server_version=<sha>`
+- **Range build on a golden image:** `ansible-playbook … --skip-tags bake` (boot tasks only)
+- **Range build on a stock image:** no tag filter — full run, unchanged behaviour.
+
+`artex_server_bake_only=true` makes the bake write a throwaway `.env` so `docker compose build` can
+interpolate (ARTEX's compose marks `POSTGRES_PASSWORD` required); the real secrets are generated and
+written at boot, overwriting it before ARTEX starts. Pin `artex_server_version` to a commit for a
+golden image. See [`packer/artex.pkr.hcl`](../../../../packer/artex.pkr.hcl) and
+[`docs/golden_images.md`](../../../../docs/golden_images.md).
+
 ## LLM key: the env config vs. profiles
 
 The Anthropic key reaches ARTEX as the `ANTHROPIC_API_KEY` env var, which backs ARTEX's **global

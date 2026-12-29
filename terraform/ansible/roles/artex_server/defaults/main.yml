@@ -29,3 +29,14 @@ artex_server_llm_model: ""
 # The two-stage image build is slow on first run; the stack start is quick after that.
 artex_server_build_timeout: 3600
 artex_server_start_timeout: 600
+
+# --- Golden image (Packer) ---------------------------------------------------------------
+# The role's tasks are tagged `bake` (host-independent: Docker, the pinned ARTEX source, and
+# the slow two-stage image build) or `boot` (per-range: generate secrets, write .env, start).
+#   Packer bake:     ansible-playbook ... --tags bake      -e artex_server_bake_only=true
+#   Range build on a golden image: ansible-playbook ... --skip-tags bake   (boot tasks only)
+#   Range build on a stock image:  no tag filter           (full run, unchanged behaviour)
+# bake_only makes the bake write a throwaway .env so `docker compose build` can interpolate
+# (docker-compose.yml marks POSTGRES_PASSWORD required); the real secrets are written at boot.
+# For a golden image, pin artex_server_version to a commit (not `main`). See docs/golden_images.md.
+artex_server_bake_only: false
