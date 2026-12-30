@@ -1,0 +1,11 @@
+# Supplemental play: deploy the repo-tracked RLVR demo saved-search app
+# (ar_rlvr_demos) to the Splunk indexer, so the verified demo searches are
+# preloaded in Search & Reporting and survive a clean rebuild. Restarts Splunk
+# to load them.
+#
+# Usage (from the attack-range-api container, with the generated inventory):
+#   ansible-playbook -i inventory.yaml apply_rlvr_searches.yml
+- hosts: splunk
+  gather_facts: true
+  roles:
+    - splunk_rlvr_searches

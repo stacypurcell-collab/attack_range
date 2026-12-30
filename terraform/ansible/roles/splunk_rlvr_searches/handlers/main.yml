@@ -1,0 +1,7 @@
+---
+# Splunk 10.2 runs as root in this range and the CLI no-ops without
+# --run-as-root. A full restart reliably loads a new app's savedsearches.conf
+# and metadata (lighter conf-reload endpoints are version-sensitive).
+- name: Reload splunk saved searches
+  become: true
+  ansible.builtin.command: "{{ splunk_rlvr_searches_home }}/bin/splunk restart --run-as-root"

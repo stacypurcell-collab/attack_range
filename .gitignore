@@ -26,6 +26,7 @@ terraform/ansible/roles/*
 !terraform/ansible/roles/linux_telemetry/
 !terraform/ansible/roles/splunk_linux_telemetry/
 !terraform/ansible/roles/auditd_telemetry/
+!terraform/ansible/roles/splunk_rlvr_searches/
 !terraform/ansible/roles/ad_certificate_services/
 !terraform/ansible/roles/windows_freeze_updates/
 terraform/ansible/artifacts/*

@@ -35,6 +35,9 @@ attack_range:
   # Sysmon-for-Linux timestamp fix. Pairs with the linux_telemetry role on the
   # Linux target nodes.
   - role: splunk_linux_telemetry
+  # Repo-tracked library of the verified RLVR demo searches (app ar_rlvr_demos),
+  # preloaded in Search & Reporting and rebuild-safe. See roles/splunk_rlvr_searches.
+  - role: splunk_rlvr_searches
   - role: P4T12ICK.ar_guacamole
     vars:
       ar_guacamole_password: changeme123!

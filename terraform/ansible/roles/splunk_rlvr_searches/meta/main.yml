@@ -1,0 +1,15 @@
+---
+galaxy_info:
+  role_name: splunk_rlvr_searches
+  author: SAR
+  description: >-
+    Deploys an ar_rlvr_demos Splunk app on the indexer holding the verified RLVR
+    demo / verification saved searches (Reports), so they are preloaded in Search
+    & Reporting and survive a clean range rebuild.
+  license: MIT
+  min_ansible_version: "2.12"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - jammy
+dependencies: []

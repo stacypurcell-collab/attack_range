@@ -1,0 +1,8 @@
+---
+# Repo-tracked library of the verified RLVR demo / verification searches,
+# deployed as a Splunk app on the indexer so they survive a clean rebuild.
+# Searches saved only in the Search & Reporting UI live in search/local and are
+# lost on rebuild; shipping them in a bundled app makes them durable. The
+# searches are exported globally — see files/app/metadata/local.meta.
+splunk_rlvr_searches_home: "/opt/splunk"
+splunk_rlvr_searches_app: "ar_rlvr_demos"

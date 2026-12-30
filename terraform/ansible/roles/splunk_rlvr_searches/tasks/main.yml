@@ -1,0 +1,35 @@
+---
+- name: Ensure the ar_rlvr_demos app directories exist
+  become: true
+  ansible.builtin.file:
+    path: "{{ splunk_rlvr_searches_home }}/etc/apps/{{ splunk_rlvr_searches_app }}/{{ item }}"
+    state: directory
+    recurse: true
+  loop:
+    - default
+    - local
+    - metadata
+
+- name: Deploy app.conf
+  become: true
+  ansible.builtin.copy:
+    src: app/default/app.conf
+    dest: "{{ splunk_rlvr_searches_home }}/etc/apps/{{ splunk_rlvr_searches_app }}/default/app.conf"
+    force: true
+  notify: Reload splunk saved searches
+
+- name: Deploy savedsearches.conf (the verified demo searches)
+  become: true
+  ansible.builtin.copy:
+    src: app/local/savedsearches.conf
+    dest: "{{ splunk_rlvr_searches_home }}/etc/apps/{{ splunk_rlvr_searches_app }}/local/savedsearches.conf"
+    force: true
+  notify: Reload splunk saved searches
+
+- name: Deploy local.meta (share the searches globally)
+  become: true
+  ansible.builtin.copy:
+    src: app/metadata/local.meta
+    dest: "{{ splunk_rlvr_searches_home }}/etc/apps/{{ splunk_rlvr_searches_app }}/metadata/local.meta"
+    force: true
+  notify: Reload splunk saved searches

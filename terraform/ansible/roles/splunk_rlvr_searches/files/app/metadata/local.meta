@@ -1,0 +1,5 @@
+# Share every saved search in this app globally (readable by all users, writable
+# by admin) so the demo Reports show up in Search & Reporting out of the box.
+[savedsearches]
+access = read : [ * ], write : [ admin ]
+export = system
