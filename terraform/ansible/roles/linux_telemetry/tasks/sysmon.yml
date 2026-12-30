@@ -1,0 +1,85 @@
+---
+- name: Install prerequisites for the Microsoft package repo
+  become: true
+  ansible.builtin.apt:
+    name: [apt-transport-https, gnupg, curl, ca-certificates]
+    state: present
+    update_cache: true
+
+- name: Install the Microsoft package signing key
+  become: true
+  ansible.builtin.get_url:
+    url: https://packages.microsoft.com/keys/microsoft.asc
+    dest: /usr/share/keyrings/microsoft-prod.asc
+    mode: "0644"
+
+- name: Add the Microsoft production apt repository
+  become: true
+  ansible.builtin.apt_repository:
+    repo: "deb [arch=amd64 signed-by=/usr/share/keyrings/microsoft-prod.asc] {{ linux_telemetry_ms_repo }} {{ linux_telemetry_ms_dist }} main"
+    filename: microsoft-prod
+    state: present
+
+- name: Install Sysmon for Linux
+  become: true
+  ansible.builtin.apt:
+    name: sysmonforlinux
+    state: present
+    update_cache: true
+
+- name: Ensure the Sysmon config directory exists
+  become: true
+  ansible.builtin.file:
+    path: "{{ linux_telemetry_sysmon_config | dirname }}"
+    state: directory
+    mode: "0755"
+
+- name: Deploy the Sysmon configuration
+  become: true
+  ansible.builtin.copy:
+    src: sysmon-linux.xml
+    dest: "{{ linux_telemetry_sysmon_config }}"
+    mode: "0644"
+  register: sysmon_cfg
+
+- name: Check whether the Sysmon service is already running
+  become: true
+  ansible.builtin.command: systemctl is-active sysmon
+  register: sysmon_active
+  changed_when: false
+  failed_when: false
+
+- name: Install and start Sysmon (first run)
+  become: true
+  ansible.builtin.command: "sysmon -accepteula -i {{ linux_telemetry_sysmon_config }}"
+  when: sysmon_active.stdout != "active"
+
+- name: Update the running Sysmon configuration
+  become: true
+  ansible.builtin.command: "sysmon -c {{ linux_telemetry_sysmon_config }}"
+  when:
+    - sysmon_active.stdout == "active"
+    - sysmon_cfg.changed
+
+- name: Ensure the Sysmon log directory exists (writable by rsyslog)
+  become: true
+  ansible.builtin.file:
+    path: "{{ linux_telemetry_sysmon_log | dirname }}"
+    state: directory
+    owner: syslog
+    group: adm
+    mode: "0755"
+  notify: Restart rsyslog
+
+- name: Route Sysmon syslog events to a dedicated file
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/rsyslog.d/10-sysmon.conf
+    mode: "0644"
+    content: |
+      # Managed by the linux_telemetry role.
+      # Sysmon for Linux logs to syslog with programname "sysmon"; split it to
+      # its own file so the Splunk UF can monitor it cleanly.
+      :programname, isequal, "sysmon"  {{ linux_telemetry_sysmon_log }}
+      & stop
+  notify: Restart rsyslog

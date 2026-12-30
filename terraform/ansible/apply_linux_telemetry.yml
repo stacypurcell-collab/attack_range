@@ -1,0 +1,15 @@
+# Supplemental play: install Linux host telemetry (Sysmon for Linux + Splunk UF)
+# on the Linux target nodes, so their local process/network activity is visible
+# in Splunk (index=linux) the way the Windows nodes already are via Sysmon.
+#
+# Usage (from the attack_range container, with the generated inventory):
+#   ansible-playbook -i inventory.yaml apply_linux_telemetry.yml
+#
+# Scope it to a single node while iterating, e.g.:
+#   ansible-playbook -i inventory.yaml apply_linux_telemetry.yml --limit 10.0.2.14
+- hosts: php
+  gather_facts: true
+  roles:
+    - role: linux_telemetry
+      vars:
+        linux_telemetry_splunk_ip: 10.0.2.10

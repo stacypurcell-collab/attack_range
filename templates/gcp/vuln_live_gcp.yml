@@ -173,6 +173,13 @@ attack_range:
     vars:
       # Pin to a tag in the affected PHP line for the scenario under test (see role README).
       vuln_php_image_tag: "8.4.26-apache"
+  # Host-execution telemetry (Sysmon for Linux + Splunk UF) so this Linux target's
+  # local process/network activity reaches Splunk (index=linux), like the Windows nodes.
+  # Reusable on the other pure-target Linux nodes; the zeek node already runs its own
+  # UF, so add Sysmon there separately rather than this whole role.
+  - role: linux_telemetry
+    vars:
+      linux_telemetry_splunk_ip: 10.0.2.10
 
 # --- Zeek network sensor (monitors the zeek_monitor hosts above) ------------------------------
 - name: zeek

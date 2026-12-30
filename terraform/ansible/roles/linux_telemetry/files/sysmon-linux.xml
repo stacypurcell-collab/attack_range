@@ -1,0 +1,14 @@
+<Sysmon schemaversion="4.90">
+  <EventFiltering>
+    <!-- Capture every process creation: the ATT&CK execution signal and the
+         Linux analogue of Windows Sysmon EventCode 1 (ParentImage attributes
+         the action to its spawning process, e.g. a C2 agent). -->
+    <RuleGroup name="" groupRelation="or">
+      <ProcessCreate onmatch="exclude"/>
+    </RuleGroup>
+    <!-- Capture every network connection (C2, lateral movement, downloads). -->
+    <RuleGroup name="" groupRelation="or">
+      <NetworkConnect onmatch="exclude"/>
+    </RuleGroup>
+  </EventFiltering>
+</Sysmon>

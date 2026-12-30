@@ -1,0 +1,20 @@
+---
+# linux_telemetry — host-execution telemetry for Linux range nodes.
+# Installs Sysmon for Linux (process/network events) and a Splunk Universal
+# Forwarder that ships those events to the range indexer, giving Linux nodes
+# the same host visibility the Windows nodes already have via Sysmon + UF.
+
+# --- Splunk Universal Forwarder (Linux) -------------------------------------
+# Reuse the exact UF build the project already pins for the Zeek node.
+linux_telemetry_uf_url: "https://download.splunk.com/products/universalforwarder/releases/9.3.0/linux/splunkforwarder-9.3.0-51ccf43db5bd-linux-2.6-amd64.deb"
+linux_telemetry_splunk_ip: "10.0.2.10"        # range Splunk indexer (override per-node in the template)
+linux_telemetry_splunk_port: 9997             # indexer receiving port
+linux_telemetry_splunk_password: "changeme123!"  # UF admin seed password (local to the forwarder)
+linux_telemetry_index: "linux"                # index the Linux host telemetry lands in
+linux_telemetry_uf_user: "splunkfwd"          # user the UF runs as (added to 'adm' to read /var/log)
+
+# --- Sysmon for Linux -------------------------------------------------------
+linux_telemetry_ms_repo: "https://packages.microsoft.com/ubuntu/22.04/prod"
+linux_telemetry_ms_dist: "jammy"
+linux_telemetry_sysmon_config: "/etc/sysmon/config.xml"
+linux_telemetry_sysmon_log: "/var/log/sysmon/sysmon.log"

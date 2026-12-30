@@ -1,0 +1,10 @@
+---
+# Two stages: (1) Sysmon for Linux produces host events into syslog, routed to a
+# dedicated file; (2) the Splunk UF monitors that file and forwards to the indexer.
+- name: Install and configure Sysmon for Linux
+  ansible.builtin.include_tasks: sysmon.yml
+  tags: [linux_telemetry, sysmon]
+
+- name: Install and configure the Splunk Universal Forwarder
+  ansible.builtin.include_tasks: forwarder.yml
+  tags: [linux_telemetry, forwarder]

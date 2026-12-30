@@ -1,0 +1,9 @@
+[default]
+host = {{ linux_telemetry_host | default(ansible_hostname) }}
+
+# Sysmon for Linux events (process creation, network connect), split out of
+# syslog by /etc/rsyslog.d/10-sysmon.conf.
+[monitor://{{ linux_telemetry_sysmon_log }}]
+index = {{ linux_telemetry_index }}
+sourcetype = sysmon:linux
+disabled = false

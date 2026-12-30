@@ -1,0 +1,14 @@
+---
+galaxy_info:
+  author: attack_range
+  description: >-
+    Linux host telemetry — Sysmon for Linux + Splunk Universal Forwarder.
+    Ships process-creation and network-connect events from Linux range nodes
+    to the range Splunk indexer.
+  license: Apache-2.0
+  min_ansible_version: "2.14"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - jammy
+dependencies: []
