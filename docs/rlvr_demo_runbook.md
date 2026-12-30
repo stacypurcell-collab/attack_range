@@ -19,11 +19,15 @@ technique  ->  Caldera ability (operator runs)  ->  verifier SPL (reward)  ->  p
 
 Two principles make the reward trustworthy:
 
-1. **Attribute every action to the agent.** Each Caldera action runs under the
-   sandcat agent, so its process tree carries the agent binary as the parent.
-   That parent is the anchor that separates emulated activity from background noise:
-   - Windows: `ParentImage="C:\Program Files\Caldera\sandcat.exe"`
-   - Linux:   `ParentImage="/opt/caldera-agent/sandcat"`
+1. **Attribute the action — but know your platform's lineage limits.** On
+   Windows, every Caldera action carries the agent as its parent, so
+   `ParentImage="C:\Program Files\Caldera\sandcat.exe"` is a rock-solid anchor
+   that separates emulated activity from background noise. On **Linux this does
+   not hold**: Sysmon-for-Linux only builds lineage for processes whose
+   ProcessCreate it witnessed, and the agent starts before Sysmon, so its
+   children land with `ParentImage="-"` and a zero `ParentProcessGuid` —
+   attribution by process tree is impossible. There, anchor **behaviourally** on
+   the technique artifact instead (see Demo 3).
 
 2. **Telemetry is ground truth, not the attack tool's exit code.** A Caldera link
    can report failure (`status=1`) while the technique actually succeeded (see
@@ -49,9 +53,10 @@ signal over a brittle indicator where one exists.
 | Zeek | network sensor | `zeek` | conn/http/dns/files/... (network only) |
 
 Coverage is **asymmetric**: Windows nodes have rich host telemetry; Linux host
-execution only became visible with the `linux_telemetry` role. The C2 beacon
-itself (`POST /beacon` to the Caldera server) is visible in `zeek` for any OS and
-is a universal network reward.
+execution only became visible with the `linux_telemetry` role, and even there
+process *lineage* is unreliable (see Demo 3). The C2 beacon itself
+(`POST /beacon` to the Caldera server) is visible in `zeek` for any OS and is a
+universal network reward.
 
 ---
 
@@ -179,6 +184,64 @@ Ticket via PowerShell** with the SPN set directly to
 
 ---
 
+## Demo 3 — Linux Execution & Discovery
+
+**Tactic:** Discovery · **Techniques:** T1033, T1087.001, T1082 · **Host:** the
+php node (the Linux sandcat agent runs as **root**)
+
+**Run it.** Build a `Linux Discovery` adversary profile (Adversaries -> + -> add
+the abilities below, **Save**), then create an operation against group `red`
+**with that profile selected** — if you leave the adversary unset, Caldera runs an
+empty `ad-hoc` profile and the op sits at `links=0`. Only the Linux agent has a
+shell executor for these, so it is the one that runs them. Abilities (all stock,
+linux `sh` executor):
+
+| Ability | ATT&CK | Artifact |
+|---|---|---|
+| Current User | T1033 System Owner/User Discovery | `sh -c whoami` |
+| Enumerate all accounts (Local) | T1087.001 Local Account Discovery | `cat /etc/passwd` |
+| Environment variables discovery (…linux) | T1082 System Information Discovery | `env` |
+| Collect ARP details | T1016 / T1018 | needs `net-tools` (`apt install net-tools`), else fails `status=1` |
+
+**The finding — Linux has no usable agent lineage.** The Windows demos anchor on
+`ParentImage=...\sandcat.exe`. On Linux that anchor returns **zero even though
+the abilities ran**: every sandcat child lands with `ParentImage="-"` and
+`ParentProcessGuid={00000000-0000-0000-0000-000000000000}`. Sysmon-for-Linux only
+tracks processes whose ProcessCreate it saw; the agent started before Sysmon (and
+rode through suspend/resume), so it is not in the process table and nothing points
+back to it. The `sh -c` wrapper is no better — capture is inconsistent (`sh -c
+whoami` was logged as a `dash` process, but `cat` and `env` appeared only as the
+bare binary).
+
+**Verifier (reward) — behavioural, anchored on the technique artifact:**
+```
+index=linux EventID=1 User=root
+  (CommandLine="cat /etc/passwd" OR CommandLine="sh -c whoami" OR CommandLine="env")
+| eval technique=case(CommandLine=="sh -c whoami","T1033",
+    CommandLine=="cat /etc/passwd","T1087.001", CommandLine=="env","T1082")
+| stats count as reward values(Image) as image by technique
+```
+
+**Sample output (verified).** Three techniques, each a clean hit, as `root`, at
+the correct `_time`:
+
+| technique | artifact | image |
+|---|---|---|
+| T1033 | `sh -c whoami` | `/usr/bin/dash` |
+| T1087.001 | `cat /etc/passwd` | `/usr/bin/cat` |
+| T1082 | `env` | `/usr/bin/env` |
+
+**The RLVR lesson.** Attribution models do not transfer across platforms. The
+Windows "parent is the agent" anchor is a dead end on Linux; the portable reward
+is the **behavioural** one — detect the technique by the action it performs
+(reading `/etc/passwd`, dumping `env`), which is how Linux detection works
+regardless of process lineage. If you need lineage attribution anyway, restart
+the agent *while Sysmon is running* so its ProcessCreate is captured — then
+children link by `ParentProcessGuid` — but that breaks on every restart or
+resume, so prefer the behavioural anchor.
+
+---
+
 ## Appendix — quick reference
 
 **Caldera (C2 on the kali node):** `http://10.0.2.16:8888`, header `KEY: ADMIN123`
@@ -189,7 +252,7 @@ Ticket via PowerShell** with the SPN set directly to
 **Splunk indexer:** `10.0.2.10` (REST `:8089`, web `:8000`). Indexes: `win`,
 `linux`, `zeek`, `dns`.
 
-**Status:** Demo 1 (Discovery) and Demo 2 (Kerberoast) are verified end-to-end.
-Next: a Linux execution demo scored via `index=linux` (anchor
-`ParentImage="/opt/caldera-agent/sandcat"`), now that the `linux_telemetry`
-pipeline is live.
+**Status:** Demos 1 (Discovery), 2 (Kerberoast) and 3 (Linux Execution) are
+verified end-to-end. Note the platform split in the reward anchor: Windows
+attributes by `ParentImage=...\sandcat.exe`; Linux has no usable agent lineage,
+so it anchors behaviourally on the technique artifact (see Demo 3).
