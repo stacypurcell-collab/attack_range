@@ -1,0 +1,7 @@
+---
+# Indexer-side companion to the linux_telemetry role. Deploys a Splunk app on
+# the Splunk server that defines the `linux` index and fixes the timestamp
+# parsing for Sysmon-for-Linux events. Keeps this config repo-tracked and
+# rebuild-safe instead of living only on the live indexer.
+splunk_linux_telemetry_home: /opt/splunk
+splunk_linux_telemetry_app: ar_linux_telemetry

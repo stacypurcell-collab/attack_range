@@ -1,0 +1,34 @@
+---
+- name: Ensure the ar_linux_telemetry app directories exist
+  become: true
+  ansible.builtin.file:
+    path: "{{ splunk_linux_telemetry_home }}/etc/apps/{{ splunk_linux_telemetry_app }}/{{ item }}"
+    state: directory
+    recurse: true
+  loop:
+    - default
+    - local
+
+- name: Deploy app.conf
+  become: true
+  ansible.builtin.copy:
+    src: app/default/app.conf
+    dest: "{{ splunk_linux_telemetry_home }}/etc/apps/{{ splunk_linux_telemetry_app }}/default/app.conf"
+    force: true
+  notify: Restart splunk for linux telemetry
+
+- name: Deploy indexes.conf (linux index)
+  become: true
+  ansible.builtin.copy:
+    src: app/local/indexes.conf
+    dest: "{{ splunk_linux_telemetry_home }}/etc/apps/{{ splunk_linux_telemetry_app }}/local/indexes.conf"
+    force: true
+  notify: Restart splunk for linux telemetry
+
+- name: Deploy props.conf (Sysmon-for-Linux timestamp override)
+  become: true
+  ansible.builtin.copy:
+    src: app/local/props.conf
+    dest: "{{ splunk_linux_telemetry_home }}/etc/apps/{{ splunk_linux_telemetry_app }}/local/props.conf"
+    force: true
+  notify: Restart splunk for linux telemetry

@@ -1,0 +1,14 @@
+---
+galaxy_info:
+  author: attack_range
+  description: >-
+    Deploys the ar_linux_telemetry Splunk app on the indexer: the `linux` index
+    plus a timestamp override for Sysmon-for-Linux events. Companion to the
+    linux_telemetry role that runs on the Linux target nodes.
+  license: Apache-2.0
+  min_ansible_version: "2.14"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - jammy
+dependencies: []

@@ -31,6 +31,10 @@ attack_range:
     vars:
       ludus_ar_splunk_url: https://download.splunk.com/products/splunk/releases/10.2.2/linux/splunk-10.2.2-80b90d638de6-linux-amd64.tgz
       ludus_ar_splunk_password: changeme123!
+  # Indexer-side config for Linux host telemetry: the `linux` index + the
+  # Sysmon-for-Linux timestamp fix. Pairs with the linux_telemetry role on the
+  # Linux target nodes.
+  - role: splunk_linux_telemetry
   - role: P4T12ICK.ar_guacamole
     vars:
       ar_guacamole_password: changeme123!

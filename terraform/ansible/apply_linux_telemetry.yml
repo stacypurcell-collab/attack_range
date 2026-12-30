@@ -13,3 +13,10 @@
     - role: linux_telemetry
       vars:
         linux_telemetry_splunk_ip: 10.0.2.10
+
+# Indexer side: the `linux` index + Sysmon-for-Linux timestamp fix, as a Splunk
+# app so it survives a clean rebuild. Restarts Splunk when config changes.
+- hosts: splunk
+  gather_facts: true
+  roles:
+    - splunk_linux_telemetry

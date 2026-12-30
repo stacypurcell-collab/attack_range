@@ -1,0 +1,6 @@
+---
+# Splunk 10.2 runs as root in this range and the CLI refuses to act without
+# --run-as-root (it otherwise prints the deprecation warning and no-ops).
+- name: Restart splunk for linux telemetry
+  become: true
+  ansible.builtin.command: "{{ splunk_linux_telemetry_home }}/bin/splunk restart --run-as-root"

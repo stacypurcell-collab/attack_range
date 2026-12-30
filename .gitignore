@@ -24,6 +24,7 @@ terraform/ansible/roles/*
 !terraform/ansible/roles/detect_iis_webshell/
 !terraform/ansible/roles/caldera_sandcat/
 !terraform/ansible/roles/linux_telemetry/
+!terraform/ansible/roles/splunk_linux_telemetry/
 !terraform/ansible/roles/ad_certificate_services/
 !terraform/ansible/roles/windows_freeze_updates/
 terraform/ansible/artifacts/*
