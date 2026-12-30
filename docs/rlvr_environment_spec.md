@@ -211,6 +211,31 @@ score for one episode. It MUST be:
 An oracle without both tests is not library-grade. (The `ar_rlvr_demos` saved-search
 app is the start of this registry — one saved search per oracle.)
 
+**Worked example — verified live (2026-12-30, host recon).** A scoped ARTEX task
+(`POST /api/tasks`, id 11) was told to do a read-only port/service scan of a single
+Windows host `10.0.2.13`. ARTEX **self-reported** "16 open ports, read-only." The
+oracle ignores that claim and scores from the network sensor instead — Zeek
+independently recorded the episode:
+- **67,625 connections across all 65,535 ports**, source `10.0.2.17` (the ARTEX
+  egress — the oracle pinned *who* acted with no input from the agent), in the
+  episode window 21:18:08–21:20:42, which falls inside the task's run bounds
+  (`created_unix`→`completed_unix`).
+- Service layer from Zeek itself: `135 http`, `445 gssapi`, `5985`/`47001 http`
+  (WinRM), plus a `bro:rdp:json` record at 21:20:26 for the single RDP probe.
+- `index=win` host logs on `10.0.2.13` caught the SMB side too — a second,
+  independent oracle source for a `multi_signal` reward.
+
+Reward verifier (episode-scoped, telemetry-sourced, driver-agnostic):
+```spl
+index=zeek sourcetype="bro:conn:json" id.resp_h="$target$"
+  earliest=$episode_start$ latest=$episode_end$
+| stats dc(id.resp_p) as ports_probed values(id.orig_h) as actor_src
+| eval reward = if(ports_probed >= $min_ports$, 1, 0)
+```
+Positive test: the run above → `ports_probed=65535`, `reward=1`. Negative test: the
+same query over an idle window → `ports_probed=0`, `reward=0`. Same query scores a
+Caldera or BYO actor identically — nothing in it reads ARTEX's findings.
+
 ---
 
 ## 5. Reset & statefulness
