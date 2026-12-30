@@ -1,0 +1,17 @@
+---
+# Reconfiguring auditd with `systemctl/service restart` times out on Ubuntu
+# (auditd ignores SIGTERM, so the stop half never completes). Instead load the
+# compiled rules with augenrules and have auditd re-read auditd.conf (e.g. the
+# log_group) via SIGHUP — no stop/start, no timeout.
+- name: Reload auditd rules and config
+  become: true
+  ansible.builtin.shell: |
+    augenrules --load
+    pkill -HUP -x auditd || true
+  changed_when: true
+
+- name: Restart forwarder for auditd
+  become: true
+  ansible.builtin.systemd:
+    name: SplunkForwarder
+    state: restarted

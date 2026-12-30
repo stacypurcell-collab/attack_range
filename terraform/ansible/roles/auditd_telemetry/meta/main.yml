@@ -1,0 +1,15 @@
+---
+galaxy_info:
+  role_name: auditd_telemetry
+  author: SAR
+  description: >-
+    Installs auditd with a scoped process-execution ruleset and forwards the
+    audit log to Splunk (index=linux, sourcetype=linux:audit) via the Universal
+    Forwarder. The reliable-capture companion to linux_telemetry's Sysmon-for-Linux.
+  license: MIT
+  min_ansible_version: "2.12"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - jammy
+dependencies: []

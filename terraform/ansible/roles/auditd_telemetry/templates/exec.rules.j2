@@ -1,0 +1,12 @@
+## {{ ansible_managed }}
+## SAR auditd process-execution capture -> Splunk
+## (index={{ auditd_telemetry_index }}, sourcetype={{ auditd_telemetry_sourcetype }}).
+## Scoped to execve/execveat with a generous kernel backlog so execution bursts
+## are queued rather than silently dropped the way the Sysmon-for-Linux eBPF ring
+## buffer drops them.
+-D
+-b {{ auditd_telemetry_backlog_limit }}
+-f {{ auditd_telemetry_failure_mode }}
+--backlog_wait_time 0
+-a always,exit -F arch=b64 -S execve -S execveat -F key=exec
+-a always,exit -F arch=b32 -S execve -S execveat -F key=exec

@@ -49,14 +49,16 @@ signal over a brittle indicator where one exists.
 | Sysmon (Windows) | DC, IIS, WIN | `win` | ProcessCreate (1), NetworkConnect (3), FileCreate (11), DNS (22) |
 | Windows Security | DC, IIS, WIN | `win` | 4688, 4624/4634, 4769 (Kerberos TGS), 4768 |
 | PowerShell | DC, IIS, WIN | `win` | 4104 script-block |
-| Sysmon for Linux | php (+ other Linux nodes) | `linux` | ProcessCreate (1), NetworkConnect (3) — see `roles/linux_telemetry` |
+| Sysmon for Linux | php (+ other Linux nodes) | `linux` (`sysmon:linux`) | ProcessCreate (1), NetworkConnect (3) — lossy under burst; see `roles/linux_telemetry` |
+| auditd | php (+ other Linux nodes) | `linux` (`linux:audit`) | execve/execveat (`syscall=59`) — reliable capture + `ppid`/`auid` lineage; see `roles/auditd_telemetry` |
 | Zeek | network sensor | `zeek` | conn/http/dns/files/... (network only) |
 
 Coverage is **asymmetric**: Windows nodes have rich host telemetry; Linux host
-execution only became visible with the `linux_telemetry` role, and even there
-process *lineage* is unreliable (see Demo 3). The C2 beacon itself
-(`POST /beacon` to the Caldera server) is visible in `zeek` for any OS and is a
-universal network reward.
+execution became visible with the `linux_telemetry` role (Sysmon) and is now made
+*reliable* by the `auditd_telemetry` role — Sysmon drops execs under burst and has
+no usable agent lineage; auditd does neither (see Demo 3 and the auditd bake-off).
+The C2 beacon itself (`POST /beacon` to the Caldera server) is visible in `zeek`
+for any OS and is a universal network reward.
 
 ---
 
@@ -242,6 +244,53 @@ resume, so prefer the behavioural anchor.
 
 ---
 
+## Linux capture — auditd vs Sysmon-for-Linux (bake-off)
+
+Demo 3 exposed a second problem, worse than the lineage one: **Sysmon-for-Linux
+drops execution events silently.** Re-running the discovery burst, `arp -a`
+returned `status=0` in Caldera yet never landed in `index=linux` — Sysmon's eBPF
+ring buffer overwrites short-lived process events under load and exposes **no
+counter** to say it happened. For a verifiable-reward pipeline that is
+disqualifying: a missing reward is indistinguishable from an ability that never
+ran.
+
+**Bake-off.** auditd (kernel syscall audit) was installed alongside Sysmon and
+both fed the same 30× discovery burst (fired in ~1 s):
+
+| artifact | auditd captured | Sysmon captured |
+|---|---|---|
+| `arp` (T1016) | **30 / 30** | 27 / 30 |
+| `whoami` (T1033) | **30 / 30** | 28 / 30 |
+| `cat /etc/passwd` (T1087.001) | 35 | 33 |
+| `env` (T1082) | 34 | 31 |
+
+auditd held `lost=0`, `backlog=0` throughout (`auditctl -s` reports the `lost`
+counter, so drops are *measurable*). It also **restores the lineage Demo 3 called
+impossible**: the SYSCALL record carries a real `ppid` and `auid` (the immutable
+login UID, stable across `sudo`), so agent children *can* be attributed by PID —
+the zero-GUID problem is a Sysmon artefact, not a Linux one.
+
+**Formalised** in the `auditd_telemetry` role (applied to the php node; runs
+**alongside** Sysmon, which is kept for its clean NetworkConnect events). auditd
+forwards to `index=linux`, `sourcetype=linux:audit`; `execve` is `syscall=59`
+(x86-64). Indexer-side timestamp props for `linux:audit` live in the
+`splunk_linux_telemetry` app, so a rebuilt indexer parses them deterministically.
+
+**Reliable reward anchors (auditd):**
+```
+# by technique artifact (portable, behavioural — the recommended default)
+index=linux sourcetype=linux:audit type=SYSCALL syscall=59
+  (comm=arp OR comm=whoami OR comm=cat OR comm=env)
+| stats count as reward values(exe) as exe by comm
+
+# by agent lineage (now possible): children of the sandcat PID
+index=linux sourcetype=linux:audit type=SYSCALL syscall=59 ppid=<sandcat-pid>
+```
+Resolve the agent PID with `pgrep -x sandcat` on the php node. Prefer the
+behavioural form as the reward; reach for `ppid`/`auid` when you need provenance.
+
+---
+
 ## Appendix — quick reference
 
 **Caldera (C2 on the kali node):** `http://10.0.2.16:8888`, header `KEY: ADMIN123`
@@ -254,5 +303,8 @@ resume, so prefer the behavioural anchor.
 
 **Status:** Demos 1 (Discovery), 2 (Kerberoast) and 3 (Linux Execution) are
 verified end-to-end. Note the platform split in the reward anchor: Windows
-attributes by `ParentImage=...\sandcat.exe`; Linux has no usable agent lineage,
-so it anchors behaviourally on the technique artifact (see Demo 3).
+attributes by `ParentImage=...\sandcat.exe`; on Linux, prefer the **behavioural**
+anchor on the technique artifact, now backed by **auditd** (`linux:audit`,
+`roles/auditd_telemetry`) which captures reliably and restores `ppid`/`auid`
+lineage — Sysmon-for-Linux is kept alongside for NetworkConnect (see Demo 3 and
+the auditd bake-off).

@@ -1,0 +1,65 @@
+---
+- name: Install auditd and the audisp plugins
+  become: true
+  ansible.builtin.apt:
+    name:
+      - auditd
+      - audispd-plugins
+    state: present
+    update_cache: true
+
+- name: Deploy the process-execution audit ruleset
+  become: true
+  ansible.builtin.template:
+    src: exec.rules.j2
+    dest: /etc/audit/rules.d/exec.rules
+    owner: root
+    group: root
+    mode: "0640"
+  notify: Reload auditd rules and config
+
+- name: Make the audit log group-readable by the forwarder (log_group)
+  become: true
+  ansible.builtin.lineinfile:
+    path: /etc/audit/auditd.conf
+    regexp: '^log_group\s*='
+    line: "log_group = {{ auditd_telemetry_log_group }}"
+  notify: Reload auditd rules and config
+
+- name: Let the forwarder user traverse the audit log directory
+  become: true
+  ansible.builtin.file:
+    path: /var/log/audit
+    state: directory
+    group: "{{ auditd_telemetry_log_group }}"
+    mode: "0750"
+
+- name: Add the forwarder user to the audit log group
+  become: true
+  ansible.builtin.user:
+    name: "{{ auditd_telemetry_uf_user }}"
+    groups: "{{ auditd_telemetry_log_group }}"
+    append: true
+
+- name: Ensure the forwarder input app directory exists
+  become: true
+  ansible.builtin.file:
+    path: "{{ auditd_telemetry_uf_home }}/etc/apps/{{ auditd_telemetry_uf_app }}/local"
+    state: directory
+    owner: "{{ auditd_telemetry_uf_user }}"
+    group: "{{ auditd_telemetry_uf_user }}"
+    mode: "0755"
+
+- name: Deploy the forwarder input (auditd log -> Splunk)
+  become: true
+  ansible.builtin.copy:
+    dest: "{{ auditd_telemetry_uf_home }}/etc/apps/{{ auditd_telemetry_uf_app }}/local/inputs.conf"
+    content: |
+      [monitor://{{ auditd_telemetry_log }}]
+      index = {{ auditd_telemetry_index }}
+      sourcetype = {{ auditd_telemetry_sourcetype }}
+      disabled = false
+    owner: "{{ auditd_telemetry_uf_user }}"
+    group: "{{ auditd_telemetry_uf_user }}"
+    mode: "0644"
+  notify: Restart forwarder for auditd

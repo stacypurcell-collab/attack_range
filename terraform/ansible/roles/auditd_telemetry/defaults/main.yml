@@ -1,0 +1,23 @@
+---
+# auditd-based Linux process-execution telemetry, forwarded to Splunk as
+# index=linux / sourcetype=linux:audit. Runs ALONGSIDE linux_telemetry (Sysmon
+# for Linux): auditd is the reliable execution-capture backbone (sized kernel
+# backlog, no silent drops, real ppid/auid lineage); Sysmon stays for its clean
+# NetworkConnect events. See docs/rlvr_demo_runbook.md for the bake-off.
+
+auditd_telemetry_index: "linux"
+auditd_telemetry_sourcetype: "linux:audit"
+
+# Kernel audit backlog. Large enough that execve bursts are queued, not dropped;
+# `auditctl -s` exposes the `lost` counter so drops are measurable (unlike the
+# Sysmon-for-Linux eBPF ring buffer, which overwrites silently).
+auditd_telemetry_backlog_limit: 16384
+# Overflow failure mode: 0 = silent, 1 = printk (default, chosen here), 2 = panic.
+auditd_telemetry_failure_mode: 1
+
+auditd_telemetry_log: "/var/log/audit/audit.log"
+auditd_telemetry_log_group: "adm"
+
+auditd_telemetry_uf_home: "/opt/splunkforwarder"
+auditd_telemetry_uf_user: "splunkfwd"
+auditd_telemetry_uf_app: "ar_auditd"
