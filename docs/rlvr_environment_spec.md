@@ -204,12 +204,46 @@ score for one episode. It MUST be:
 | `multi_signal` | require host **and** network (Zeek) evidence, or reward *non*-detection |
 | `robust_pair` | must satisfy both a brittle and a robust query — stops policies gaming a fragile signal |
 
+**Verifier archetypes** — *how* the pass criterion is computed against ground truth.
+Orthogonal to reward *shape* above (shape is the score's range; archetype is the
+check), and each archetype exposes a **difficulty knob** that tunes a task without
+rebuilding the world. Adapted from the Tmax graded-verifier taxonomy (Ivison et al.,
+*Tmax: A simple recipe for terminal agents*, arXiv 2606.23321), re-sourced onto
+telemetry instead of unit tests:
+
+| Archetype | Pass criterion | Telemetry instance | Difficulty knob |
+|---|---|---|---|
+| `exact_signal` | one specific ground-truth event fired | a 4769 RC4 TGS for `svc_iis` on the DC | — (the brittle baseline) |
+| `metric_threshold` | a count/metric over telemetry crosses a bar | `dc(id.resp_p) ≥ min_ports`; hosts_touched ≥ N | the threshold value |
+| `adversarial_corpus` | fire on the real attack **and** stay silent on a benign baseline | positive driver run scores >0 while an idle/benign-ops window scores 0 | corpus size; how attack-like the benign baseline is |
+| `oracle_equivalence` | episode telemetry matches a reference (Caldera) run's signature | same ATT&CK signals, same order, as the reference | tolerance (exact ↔ fuzzy); reference strictness |
+| `multi_protocol` | require independent evidence across sensors | Zeek network **and** `index=win` host logs both fire (our `multi_signal`) | how many independent sources required |
+
+`metric_threshold` and `oracle_equivalence` are the cheap difficulty dials — same
+world, same episode, harder bar — so reach for them before rebuilding the range to
+raise difficulty.
+
 **Oracle acceptance tests (required to enter the library):**
 - **Positive test** — a known-good driver run (usually the Caldera reference) the
   oracle MUST score > 0.
 - **Negative test** — an idle/no-op baseline the oracle MUST score 0.
 An oracle without both tests is not library-grade. (The `ar_rlvr_demos` saved-search
 app is the start of this registry — one saved search per oracle.)
+
+**Verifier hygiene (why ground truth, measured).** Tmax audited its own
+auto-generated verifiers with an LM judge and found **76.4% too weak to enforce the
+correct solution** and **10.9% leaking the answer in the initial state** — at scale,
+weak verifiers are the *default* failure mode, and they observed real reward-hacking
+(an agent importing a cipher's key array instead of breaking it; creating placeholder
+files to pass a check). That is the empirical case for §1: a self-graded or
+loosely-specified reward gets gamed. Two standing requirements per oracle:
+- **No-leak** — the start state (seeded facts, filesystem, task text) must not already
+  contain the success signal. The negative test partly covers this; also confirm the
+  reward cannot fire at episode start, before the actor acts.
+- **Game-log** — record, per oracle, *how a policy could satisfy the query without
+  doing the task*, and why the telemetry source resists it (e.g. "can't forge a 4769
+  on the KDC without actually requesting the ticket"). An oracle whose gaming path is
+  unknown is not library-grade.
 
 **Worked example — verified live (2026-12-30, host recon).** A scoped ARTEX task
 (`POST /api/tasks`, id 11) was told to do a read-only port/service scan of a single
@@ -376,5 +410,33 @@ binding limits are not manifest count but: **(a) oracle reliability across the
 randomized space**, **(b) reset cost / episode throughput**, and **(c) genuine
 diversity** (vary what changes the optimal policy, not cosmetics). Measure one
 family end-to-end (episode cost, reset cost, label accuracy) before extrapolating a
-fleet. See `docs/rlvr_demo_runbook.md` for the verified reward queries these
-manifests reference.
+fleet.
+
+### Environment-family axes
+
+Make the sweep explicit: a family is a **product of axes**, each with named levels and
+a per-axis role (diversity, difficulty, or invariant). Tmax composes its synthetic
+tasks from 9 such axes with per-axis control over difficulty and diversity; the cyber
+analogue:
+
+| Axis | Levels (examples) | Role | Oracle impact |
+|---|---|---|---|
+| **Target** | range node(s): `iis`, `dc`, `win`, `php`, … | diversity | re-point `$target$`; query unchanged |
+| **Technique / objective** | the ATT&CK goal: Kerberoast, recon, webshell, privesc | diversity | selects which oracle |
+| **Driver** | `caldera` (deterministic ref) ↔ `artex` (autonomous) ↔ `byo` | diversity | **none** — the invariant (§1) |
+| **Personality** | `stealth_recon`, `breadth_scanner`, `smash_and_grab`, `depth_exploiter` | difficulty + diversity | none (same oracle, different path) |
+| **Difficulty tier** | hardeners: `aes_only`, `av_on`, `background_noise`, `sysmon_lossy` | difficulty | may require the robust oracle variant |
+| **Verifier archetype** | `exact_signal` → `metric_threshold` → `oracle_equivalence` (§4) | difficulty | tune the bar, not the world |
+| **Reset / start state** | `cold_start` ↔ `assumed_breach`; fact seed | difficulty | changes the precondition, not the query |
+
+**Orthogonality is the payoff and the risk.** A handful of levels per axis multiplies
+into thousands of instances — but two axes are not independent if they move the same
+thing. Pushing the `metric_threshold` bar *and* an `aes_only` hardener together can
+make a task unsolvable, scoring every episode 0: a dead instance, the cyber version of
+Tmax's zero-variance groups (which it filters out of training). So measure a family's
+**solve-rate distribution** before shipping it — an instance no reference driver can
+pass, or one every driver passes, teaches a policy nothing. Keep the levels that move
+the optimal policy; drop the cosmetic ones.
+
+See `docs/rlvr_demo_runbook.md` for the verified reward queries these manifests
+reference.
