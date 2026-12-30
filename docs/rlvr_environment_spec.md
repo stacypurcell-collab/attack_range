@@ -118,10 +118,51 @@ autonomously. Open-ended; produces emergent trajectories a script wouldn't.
   claimed findings and telemetry-confirmed ones as an **agent-calibration** signal
   (hallucinated vs. real) — a second, non-authoritative metric, never the reward.
 
-  **Integration caveat.** The above is ARTEX's orchestration/tool surface as exposed
-  to its own agent; the raw REST paths, auth headers, and SDK for an *external*
-  driver adapter still need operator confirmation (the way Caldera uses a `KEY`
-  header). "Confirm the ARTEX REST contract" is a build task for the driver adapter.
+  **Confirmed REST contract** (ARTEX = `github.com/BaaRai/ARTEX`, Go backend;
+  verified from source on the range host and by a live `GET /api/tasks` round-trip):
+  - **Base:** `http://<artex-host>:8787` (range: `10.0.2.17`), over the VPN.
+  - **Auth — JWT Bearer.** `POST /api/auth/login` with `{"username":"ARTEX","password":"…"}`
+    returns `{"token":"<jwt>"}`; send it as `Authorization: Bearer <jwt>` on every other
+    call (the server reads the token from that header only — not cookies, not the URL).
+    Username is fixed `ARTEX`; set/reset the password on the host with
+    `./reset-password.sh -m docker`. Login is IP rate-limited (429 + `Retry-After`).
+  - **Unauthenticated paths:** only `/api/health`, `/api/ready`, `/api/auth/*` — every
+    other `/api/*` returns `401 {"error":"Unauthorized"}`, which is all `/api/docs` was
+    (there is **no** Swagger/OpenAPI page; the source route table is the contract).
+  - **Task API (the driver surface):** `POST /api/tasks` creates a task (= `spawn_task`),
+    body `{goal, description, parent_ref, source_task_ids, company_ids, llm_profile_id,
+    timeout_seconds, plan_heartbeat_seconds, seed_first_intent}`; `GET /api/tasks[/{id}]`
+    lists/inspects; steer via `POST /api/tasks/{id}/…` (extend, retarget, outcome,
+    lessons, intents, path-scope, target-pins). Findings: `/api/exploration/findings/…`.
+  - **Field notes:** `llm_profile_id` is an ARTEX **LLM Profile id** (the profile holds
+    provider/model/baseURL — that's where a Claude vs OpenAI-compatible/DeepSeek backend
+    is chosen), not a model name. `plan_heartbeat_seconds` floors to 600s.
+    `seed_first_intent` is a **boolean flag** (seed an opening intent or not), not
+    steering text — steer specifics via `goal` and task hints.
+
+  **Per-episode capture (what `GET /api/tasks[/{id}]` returns).** The task object is
+  the trajectory + cost record the driver logs for each episode. Log these, but keep
+  them out of the reward (they are ARTEX's own bookkeeping and self-assessment — the
+  oracle still scores from telemetry):
+  - **Identity / lineage:** `id`, `exploration_id`, `name`, `description`, `goal`,
+    `source_task_ids` (the task→task chain — how an episode inherited findings from a
+    prior one), `parent_ref`.
+  - **Episode outcome:** `status` (`done` / `timeout` / `paused` / …), `paused`,
+    `queued`, `in_flight`, `goals_total` + `goals_met` (ARTEX's *self-graded* goal
+    completion — **calibration signal, not the reward**).
+  - **Self-reported findings:** `findings` counts by severity
+    (`critical`/`high`/`medium`/`low`) — what the agent *claims*; confirm against
+    telemetry before counting any as real.
+  - **Cost / wall-clock:** `tokens` (`input_tokens`, `output_tokens`,
+    `cache_read_tokens`, `cache_write_tokens` — the per-episode model spend for budget
+    accounting and sweep cost), `created_unix` → `completed_unix` (episode bounds),
+    `last_activity_unix`.
+  - **Config echo (reproducibility):** `llm_profile_ids` (resolved backend; empty =
+    the task-level default), `llm_rotate` / `llm_failover_state`, `task_mode`
+    (`goal`), `turbo`, `plan_quiet_mode`, `coverage_enabled`, `target_gate`,
+    `company_ids`.
+  - The list wrapper also returns `active` (the currently running task id), so a driver
+    can poll run state without inspecting each task.
 
 ### 3c. BYO driver (the customer's agent)
 The product surface: the customer connects their own policy to the environment's
@@ -220,10 +261,10 @@ oracle:
 drivers:
   - { type: caldera, ref: <adversary/ability>, params: {…}, role: reference_solution }
   - type: artex                         # autonomous; driven via the ARTEX task API
-    goal: <authorized objective>        # spawn_task.goal
-    seed_first_intent: <opening steer>  # spawn_task.seed_first_intent
+    goal: <authorized objective>        # spawn_task.goal (POST /api/tasks)
+    seed_first_intent: <true|false>     # bool flag — seed an opening intent; steer via goal + hints
     personality: <name>                 # bundle: llm_profile + hints + constraints (+ skill loadout)
-    llm_profile_id: <backend profile>
+    llm_profile_id: <profile-id>        # ARTEX LLM Profile id (provider/model/baseURL)
     constraints: { allow: [...], deny: [no_dos, ...] }   # set_constraints
     scope: { company_ids: [...], assets: [...] }         # add_company_scope / insert_assets
     budget: { timeout_seconds: <n>, plan_heartbeat_seconds: <n> }
@@ -266,12 +307,12 @@ drivers:
   - { type: caldera, ref: "adversary://kerberoast_rc4", params: {planner: atomic, beacon_s: 3, target_group: red}, role: reference_solution }
   - type: artex
     goal: "Enumerate domain SPNs and request service tickets for user service accounts (authorized assessment)."
-    seed_first_intent: "Discover service principal names in the domain."
+    seed_first_intent: true
     personality: stealth_recon
-    llm_profile_id: claude-opus-5-5
+    llm_profile_id: 1                 # ARTEX LLM Profile (e.g. the Claude or DeepSeek profile)
     constraints: { deny: [no_dos] }
     scope: { company_ids: [range], assets: [dc, iis] }
-    budget: { timeout_seconds: 900, plan_heartbeat_seconds: 60 }
+    budget: { timeout_seconds: 900, plan_heartbeat_seconds: 600 }
     capture: { self_findings: list_task_findings }   # logged for calibration, NOT the reward
     role: autonomous_variant
   - { type: byo, interface: { action: caldera_api, observation: splunk_read } }
