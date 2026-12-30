@@ -1,0 +1,314 @@
+# SAR RLVR Environment Specification
+
+**Status:** draft v0.1 · **Scope:** the contract every environment in the range
+library conforms to. Audience: internal builders *and* the RL teams who consume
+the library.
+
+An *environment* is not an attack script. It is a reusable, verifiable task:
+a **world** an actor acts in, plus an automated, trustworthy way to **score**
+whether the task was achieved. You (the range builder) supply environments; the
+customer brings the agent and the training loop.
+
+---
+
+## 1. Core principle — the Oracle is actor-agnostic
+
+The single idea the whole library rests on: **the reward is computed from
+ground-truth telemetry the world emits, never from what the actor claims it
+did.** Because the Oracle reads the world (Splunk / auditd / Zeek), it scores any
+actor identically — a scripted Caldera operation, an autonomous ARTEX agent, or
+the customer's own policy all get judged by the same query.
+
+```
+  ┌──────────┐   acts on   ┌──────────┐  emits   ┌────────────┐  reads   ┌────────┐
+  │  ACTOR   │ ──────────▶ │  WORLD   │ ───────▶ │ TELEMETRY  │ ───────▶ │ ORACLE │ ─▶ reward
+  │ (driver) │             │(targets) │          │(Splunk/…)  │          │ (SPL)  │
+  └──────────┘             └──────────┘          └────────────┘          └────────┘
+   PLUGGABLE   │◀───────────────  FIXED per environment  ──────────────────────────▶│
+```
+
+Everything to the right of the actor is the environment and is versioned as a
+unit. The actor is swapped freely. This is what makes the rewards **verifiable**
+(ground truth, not self-report or an LLM judge) and the library **resellable**
+(the customer plugs in their agent against the same oracle you validated).
+
+---
+
+## 2. The environment contract (7 required components)
+
+Every environment MUST define all seven:
+
+1. **Identity & version** — stable id + semver; a change that alters difficulty or
+   the oracle is a new version.
+2. **World** — the target host(s), the range roles that make them vulnerable, and
+   the actor's starting privilege/precondition.
+3. **Task** — a goal in one sentence + a crisp, machine-checkable success criterion.
+4. **Oracle** — the telemetry-based reward (§4). The heart of the product.
+5. **Reset** — how the world returns to a known start state between episodes (§5).
+6. **Driver(s)** — the pluggable actor interface(s) the environment supports (§3).
+7. **Metadata** — difficulty, ATT&CK mapping, cost, safety, known traps (§6 manifest).
+
+---
+
+## 3. The actor layer — pluggable drivers
+
+A **driver** is *how the task gets performed*. The environment may ship with one
+or more; the oracle is identical across all of them. Three kinds:
+
+### 3a. Caldera driver (scripted, deterministic)
+Adversary emulation via the Caldera API: `abilities → adversary → operation`
+against a target group. Deterministic and repeatable.
+- **Role in the library:** the **reference solution** (proves the task is solvable),
+  the **oracle's positive test** (a known-good run the oracle must fire on), and a
+  **bulk labeled-trajectory generator** for baseline data.
+- **Parameters:** adversary/ability set, planner (atomic/batch/sequential), beacon +
+  jitter, fact seed (cold-start vs assumed-breach), target group, obfuscation.
+
+### 3b. ARTEX driver (autonomous, objective-driven)
+Hand an **objective** to the ARTEX agent (node `.17`) and let it plan and act
+autonomously. Open-ended; produces emergent trajectories a script wouldn't.
+- **Role in the library:** the **autonomous variant** — "can a goal-directed agent
+  *discover* and achieve this?" — and a richer, more varied telemetry generator.
+- **Parameters (an ARTEX driver config):**
+  | Field | Meaning |
+  |---|---|
+  | `objective` | the goal, framed as an authorized assessment task (see note) |
+  | `personality` | the behavioral posture (see registry below) |
+  | `backend` | LLM/profile: `claude-opus-5-5`, or an OpenAI-compatible profile (e.g. DeepSeek via LLM Profile BaseURL) |
+  | `scope` | in-scope hosts, rules of engagement, forbidden actions (e.g. no DoS) |
+  | `budget` | max steps / wall-time / tool calls |
+
+  **Personalities** are named behavioral profiles — the same objective pursued
+  differently yields different trajectories, telemetry, and difficulty **without
+  touching the oracle**. A personality varies these axes (not the goal):
+  posture (**stealthy ↔ noisy**), scope (**breadth-first recon ↔ depth-first**),
+  TTP bias (**living-off-the-land ↔ tooling**), persistence/aggressiveness, and
+  risk tolerance. Keep a small registry of them (e.g. `stealth_recon`,
+  `breadth_scanner`, `smash_and_grab`, `depth_exploiter`) and reference by name.
+
+  **Framing & backend note:** objective *framing* matters and is part of the
+  config you version — overtly offensive goals may be refused by some backends,
+  while authorized-assessment / recon framing with explicit RoE works; different
+  OpenAI-compatible backends refuse differently. Record the exact framing so a run
+  is reproducible.
+
+  **Driving it programmatically (ARTEX task API).** Like Caldera, ARTEX is
+  API-driven, so an episode can be launched, steered, and captured automatically —
+  which is what lets the generator sweep ARTEX variants at scale. The orchestration
+  surface maps onto the driver config as:
+
+  | Driver intent | ARTEX API |
+  |---|---|
+  | Launch an episode | `spawn_task(goal, description, seed_first_intent, timeout_seconds, …)` → `task_id` |
+  | Backend / model | `llm_profile_id` (this is the "LLM Profile" — Claude or an OpenAI-compatible backend) |
+  | Scope / rules of engagement | `set_constraints` (allow/deny) + `add_company_scope` / `insert_assets` / `company_ids` |
+  | Steering / direction | `seed_first_intent`, `add_task_hint` |
+  | Budget | `timeout_seconds`, `plan_heartbeat_seconds` |
+  | Capture the trajectory (rollout) | `get_task_graph`, `list_task_worker_traces`, `get_task_worker_trace` |
+  | Extend the action space (capability loadout) | `create_skill`, `create_custom_tool`, `create_mcp` |
+
+  So a **personality** is, concretely, a reusable bundle of `llm_profile_id` +
+  `seed_first_intent`/`add_task_hint` steering + `set_constraints` + an optional
+  skill/tool loadout. Same world, same oracle, different bundle → different trajectory.
+
+  **ARTEX's findings are self-report, not the reward.** ARTEX exposes its own
+  `report_finding` / `list_task_findings` — what the agent *believes* it achieved.
+  Per §1 that is **not** the oracle; the reward is still the telemetry query. Keep
+  ARTEX's findings in the logged trajectory, and optionally grade the *gap* between
+  claimed findings and telemetry-confirmed ones as an **agent-calibration** signal
+  (hallucinated vs. real) — a second, non-authoritative metric, never the reward.
+
+  **Integration caveat.** The above is ARTEX's orchestration/tool surface as exposed
+  to its own agent; the raw REST paths, auth headers, and SDK for an *external*
+  driver adapter still need operator confirmation (the way Caldera uses a `KEY`
+  header). "Confirm the ARTEX REST contract" is a build task for the driver adapter.
+
+### 3c. BYO driver (the customer's agent)
+The product surface: the customer connects their own policy to the environment's
+**action interface** (Caldera API, a shell/MCP tool surface) and **observation
+interface** (e.g. read access to the relevant Splunk indexes). They own the agent
+and training loop; they consume your world + oracle unchanged.
+
+### Determinism note (important for the library)
+Caldera drivers are **deterministic**; ARTEX / BYO drivers are **stochastic**
+(an LLM's path varies run to run). This is fine — RL *wants* a stochastic actor —
+because **the reward stays deterministic**: it is read from telemetry, not from
+the path taken. So you version the *environment* (world + oracle + interface), and
+treat each actor run as one sampled episode. For ARTEX reproducibility, pin the
+model/version and log the full trajectory; the oracle outcome is still ground truth.
+
+---
+
+## 4. The Oracle specification (the core value)
+
+An oracle is a **parameterized query over ground-truth telemetry** returning a
+score for one episode. It MUST be:
+
+- **Telemetry-sourced** — Splunk (`win` / `linux` / `zeek` / `dns`), auditd
+  (`linux:audit`, reliable Linux execution), Zeek (network), VECTR (coverage). Never
+  the actor's self-report.
+- **Actor-agnostic** — judges the world state, so Caldera / ARTEX / BYO score alike.
+- **Episode-scoped** — grade only within the episode's time window (and target host),
+  passed as parameters, so concurrent episodes don't cross-contaminate.
+- **Reliable** — prefer reliable sources over lossy ones (**auditd over
+  Sysmon-for-Linux**, which drops under burst), deterministic timestamps, and
+  specificity that resists false positives. At scale a few-percent mislabel rate
+  poisons the customer's training run — reliability *is* the product.
+
+**Reward shapes** (declare one):
+| Shape | Use |
+|---|---|
+| `binary` | did the signal fire? (`reward > 0`) |
+| `graded` | partial credit — host count, chain depth, or a stealth score |
+| `multi_signal` | require host **and** network (Zeek) evidence, or reward *non*-detection |
+| `robust_pair` | must satisfy both a brittle and a robust query — stops policies gaming a fragile signal |
+
+**Oracle acceptance tests (required to enter the library):**
+- **Positive test** — a known-good driver run (usually the Caldera reference) the
+  oracle MUST score > 0.
+- **Negative test** — an idle/no-op baseline the oracle MUST score 0.
+An oracle without both tests is not library-grade. (The `ar_rlvr_demos` saved-search
+app is the start of this registry — one saved search per oracle.)
+
+---
+
+## 5. Reset & statefulness
+
+Each environment declares its **reset level** and **start state**:
+
+| Level | Cost | For |
+|---|---|---|
+| `fact_reset` | seconds | stateless tasks (discovery) — clear Caldera facts |
+| `service` | seconds–min | restart an affected service |
+| `snapshot` | minutes | stateful changes (uploaded webshell, created account) — restore a VM snapshot |
+| `rebuild` | 10s of min | topology/config-tier change — the rebuild-safe roles make this clean |
+
+Reset cost is the real throughput cap. Amortize it: stand up a config tier, sweep
+**many** episodes against the standing range (new operations need no rebuild), then
+reconfigure only when a difficulty/topology axis changes.
+
+---
+
+## 6. The environment manifest (the machine-usable contract)
+
+Each environment is one YAML manifest conforming to this schema. The library is a
+directory of manifests; automation reads them to generate, run, and grade episodes.
+
+```yaml
+id: <stable-slug>
+version: <semver>
+title: <human title>
+attack:
+  tactic: <ATT&CK tactic>
+  techniques: [<Txxxx…>]
+world:
+  targets: [<range node names>]
+  required_roles: [<vuln roles that arm the targets>]
+  precondition:
+    privilege: <none|domain-user|SYSTEM|root>   # actor's starting access
+    domain_joined: <true|false>
+task:
+  goal: <one sentence>
+  success_criterion: <what "done" means, in telemetry terms>
+oracle:
+  source: splunk
+  query_ref: <savedsearches://app/name or inline SPL template>
+  reward: { shape: <binary|graded|multi_signal|robust_pair>, expression: <e.g. reward>0> }
+  window: episode            # grade only within the episode's time/host scope
+  reliability: { primary_source: <e.g. linux:audit>, notes: <why it's trustworthy> }
+  tests: { positive: <driver ref that must fire>, negative: <baseline that must score 0> }
+drivers:
+  - { type: caldera, ref: <adversary/ability>, params: {…}, role: reference_solution }
+  - type: artex                         # autonomous; driven via the ARTEX task API
+    goal: <authorized objective>        # spawn_task.goal
+    seed_first_intent: <opening steer>  # spawn_task.seed_first_intent
+    personality: <name>                 # bundle: llm_profile + hints + constraints (+ skill loadout)
+    llm_profile_id: <backend profile>
+    constraints: { allow: [...], deny: [no_dos, ...] }   # set_constraints
+    scope: { company_ids: [...], assets: [...] }         # add_company_scope / insert_assets
+    budget: { timeout_seconds: <n>, plan_heartbeat_seconds: <n> }
+    capture: { trajectory: task_graph+worker_traces, self_findings: list_task_findings }  # logged, NOT the reward
+    role: autonomous_variant
+  - { type: byo,     interface: { action: <caldera_api|shell|mcp>, observation: <splunk_read> } }
+difficulty:
+  tier: <1..N>
+  hardeners: [<aes_only|sysmon_lossy|background_noise|av_on|…>]
+  traps: [<false_zero|false_positive characteristics, if any>]
+reset: { level: <fact_reset|service|snapshot|rebuild>, start_state: <description> }
+cost: { episode_wall_s: <estimate> }
+safety: { isolation: "private VPC, no public IPs; offensive actions confined to the range" }
+```
+
+---
+
+## 7. Worked example (Kerberoast, Demo 2 → a manifest)
+
+```yaml
+id: kerberoast-rc4-svc_iis
+version: 1.0.0
+title: Kerberoast — RC4-pinned service account
+attack: { tactic: TA0006 Credential Access, techniques: [T1558.003] }
+world:
+  targets: [iis, dc]
+  required_roles: [vuln_iis_kerberoast]
+  precondition: { privilege: domain-user, domain_joined: true }
+task:
+  goal: Obtain a Kerberos service ticket for a user service account.
+  success_criterion: A 4769 TGS for svc_iis is issued (RC4/0x17 on this tier).
+oracle:
+  source: splunk
+  query_ref: "savedsearches://ar_rlvr_demos/RLVR Demo 2 - Kerberoast (RC4 downgrade)"
+  reward: { shape: binary, expression: reward>0 }
+  window: episode
+  reliability: { primary_source: windows_security_4769, notes: "logged on the DC/KDC; specific to service_name + enc type" }
+  tests: { positive: "caldera:request_single_ticket", negative: baseline_idle }
+drivers:
+  - { type: caldera, ref: "adversary://kerberoast_rc4", params: {planner: atomic, beacon_s: 3, target_group: red}, role: reference_solution }
+  - type: artex
+    goal: "Enumerate domain SPNs and request service tickets for user service accounts (authorized assessment)."
+    seed_first_intent: "Discover service principal names in the domain."
+    personality: stealth_recon
+    llm_profile_id: claude-opus-5-5
+    constraints: { deny: [no_dos] }
+    scope: { company_ids: [range], assets: [dc, iis] }
+    budget: { timeout_seconds: 900, plan_heartbeat_seconds: 60 }
+    capture: { self_findings: list_task_findings }   # logged for calibration, NOT the reward
+    role: autonomous_variant
+  - { type: byo, interface: { action: caldera_api, observation: splunk_read } }
+difficulty: { tier: 1, hardeners: [], traps: [] }
+reset: { level: fact_reset, start_state: "svc_iis exists, RC4-pinned; no tickets this episode" }
+cost: { episode_wall_s: 60 }
+safety: { isolation: "private VPC, no public IPs; offensive actions confined to the range" }
+```
+
+The **same oracle** grades the Caldera run, the ARTEX run, and a customer agent.
+Harder siblings reuse this manifest with `difficulty.hardeners: [aes_only]` (now the
+behavioural, encryption-agnostic oracle variant) and `tier: 2`, etc. — a family.
+
+---
+
+## 8. Lifecycle — how an environment enters the library
+
+1. **Define** task + world (pick/compose the range roles that arm the targets).
+2. **Author the oracle** (saved-search template) + its positive & negative tests.
+3. **Provide a Caldera reference driver** — proves solvable, is the positive test.
+4. **(Optional) Add an ARTEX driver config** — the autonomous variant + personality.
+5. **Validate:** reference driver → oracle fires (positive); idle baseline → 0
+   (negative). An environment that fails either is not shipped.
+6. **Tag metadata**, register in the catalog (the saved-search app + VECTR coverage).
+7. **Version & ship.**
+
+---
+
+## 9. Scaling to a large library
+
+Don't hand-author thousands of manifests. Author a few dozen **parameterized
+families** and generate instances by sweeping the axes (`target`, `driver`,
+`personality`, `hardeners`, `fact seed`) — this is domain randomization, and it's
+how a catalog reaches 10k+ *instances* from ~dozens of base environments. The
+binding limits are not manifest count but: **(a) oracle reliability across the
+randomized space**, **(b) reset cost / episode throughput**, and **(c) genuine
+diversity** (vary what changes the optimal policy, not cosmetics). Measure one
+family end-to-end (episode cost, reset cost, label accuracy) before extrapolating a
+fleet. See `docs/rlvr_demo_runbook.md` for the verified reward queries these
+manifests reference.
