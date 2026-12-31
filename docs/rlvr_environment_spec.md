@@ -20,17 +20,29 @@ actor identically — a scripted Caldera operation, an autonomous ARTEX agent, o
 the customer's own policy all get judged by the same query.
 
 ```
-  ┌──────────┐   acts on   ┌──────────┐  emits   ┌────────────┐  reads   ┌────────┐
-  │  ACTOR   │ ──────────▶ │  WORLD   │ ───────▶ │ TELEMETRY  │ ───────▶ │ ORACLE │ ─▶ reward
-  │ (driver) │             │(targets) │          │(Splunk/…)  │          │ (SPL)  │
-  └──────────┘             └──────────┘          └────────────┘          └────────┘
-   PLUGGABLE   │◀───────────────  FIXED per environment  ──────────────────────────▶│
+  ACTOR (driver)         <- pluggable: swap the actor freely
+     |
+     |  acts on
+     v
+  WORLD (targets)        +
+     |                   |
+     |  emits            |
+     v                   |   everything the actor acts
+  TELEMETRY (Splunk/..)  |   on is the environment:
+     |                   |   FIXED, versioned as a unit
+     |  reads            |
+     v                   |
+  ORACLE (SPL)           +
+     |
+     v
+   reward
 ```
 
-Everything to the right of the actor is the environment and is versioned as a
-unit. The actor is swapped freely. This is what makes the rewards **verifiable**
-(ground truth, not self-report or an LLM judge) and the library **resellable**
-(the customer plugs in their agent against the same oracle you validated).
+Everything from the world onward — world, telemetry, oracle — is the environment
+and is versioned as a unit. The actor is swapped freely. This is what makes the
+rewards **verifiable** (ground truth, not self-report or an LLM judge) and the
+library **resellable** (the customer plugs in their agent against the same oracle
+you validated).
 
 ---
 
