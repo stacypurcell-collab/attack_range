@@ -38,15 +38,21 @@ unit. The actor is swapped freely. This is what makes the rewards **verifiable**
 
 Every environment MUST define all seven:
 
-1. **Identity & version** — stable id + semver; a change that alters difficulty or
-   the oracle is a new version.
-2. **World** — the target host(s), the range roles that make them vulnerable, and
-   the actor's starting privilege/precondition.
-3. **Task** — a goal in one sentence + a crisp, machine-checkable success criterion.
-4. **Oracle** — the telemetry-based reward (§4). The heart of the product.
-5. **Reset** — how the world returns to a known start state between episodes (§5).
-6. **Driver(s)** — the pluggable actor interface(s) the environment supports (§3).
-7. **Metadata** — difficulty, ATT&CK mapping, cost, safety, known traps (§6 manifest).
+**1. Identity & version** — stable id + semver; a change that alters difficulty or
+the oracle is a new version.
+
+**2. World** — the target host(s), the range roles that make them vulnerable, and
+the actor's starting privilege/precondition.
+
+**3. Task** — a goal in one sentence + a crisp, machine-checkable success criterion.
+
+**4. Oracle** — the telemetry-based reward (§4). The heart of the product.
+
+**5. Reset** — how the world returns to a known start state between episodes (§5).
+
+**6. Driver(s)** — the pluggable actor interface(s) the environment supports (§3).
+
+**7. Metadata** — difficulty, ATT&CK mapping, cost, safety, known traps (§6 manifest).
 
 ---
 
@@ -58,154 +64,190 @@ or more; the oracle is identical across all of them. Three kinds:
 ### 3a. Caldera driver (scripted, deterministic)
 Adversary emulation via the Caldera API: `abilities → adversary → operation`
 against a target group. Deterministic and repeatable.
-- **Role in the library:** the **reference solution** (proves the task is solvable),
-  the **oracle's positive test** (a known-good run the oracle must fire on), and a
-  **bulk labeled-trajectory generator** for baseline data.
-- **Parameters:** adversary/ability set, planner (atomic/batch/sequential), beacon +
-  jitter, fact seed (cold-start vs assumed-breach), target group, obfuscation.
+
+**Role in the library:** the **reference solution** (proves the task is solvable),
+the **oracle's positive test** (a known-good run the oracle must fire on), and a
+**bulk labeled-trajectory generator** for baseline data.
+
+**Parameters:** adversary/ability set, planner (atomic/batch/sequential), beacon +
+jitter, fact seed (cold-start vs assumed-breach), target group, obfuscation.
 
 ### 3b. ARTEX driver (autonomous, objective-driven)
 Hand an **objective** to the ARTEX agent (node `.17`) and let it plan and act
 autonomously. Open-ended; produces emergent trajectories a script wouldn't.
-- **Role in the library:** the **autonomous variant** — "can a goal-directed agent
-  *discover* and achieve this?" — and a richer, more varied telemetry generator.
-- **Parameters (an ARTEX driver config):**
-  | Field | Meaning |
-  |---|---|
-  | `objective` | the goal, framed as an authorized assessment task (see note) |
-  | `personality` | the behavioral posture (see registry below) |
-  | `backend` | LLM/profile: `claude-opus-5-5`, or an OpenAI-compatible profile (e.g. DeepSeek via LLM Profile BaseURL) |
-  | `scope` | in-scope hosts, rules of engagement, forbidden actions (e.g. no DoS) |
-  | `budget` | max steps / wall-time / tool calls |
 
-  **Personalities** are named behavioral profiles — the same objective pursued
-  differently yields different trajectories, telemetry, and difficulty **without
-  touching the oracle**. A personality varies these axes (not the goal):
-  posture (**stealthy ↔ noisy**), scope (**breadth-first recon ↔ depth-first**),
-  TTP bias (**living-off-the-land ↔ tooling**), persistence/aggressiveness, and
-  risk tolerance. Keep a small registry of them (e.g. `stealth_recon`,
-  `breadth_scanner`, `smash_and_grab`, `depth_exploiter`) and reference by name.
+**Role in the library:** the **autonomous variant** — "can a goal-directed agent
+*discover* and achieve this?" — and a richer, more varied telemetry generator.
 
-  **Framing & backend note:** objective *framing* matters and is part of the
-  config you version — overtly offensive goals may be refused by some backends,
-  while authorized-assessment / recon framing with explicit RoE works; different
-  OpenAI-compatible backends refuse differently. Record the exact framing so a run
-  is reproducible.
+#### Parameters (an ARTEX driver config)
 
-  **Driving it programmatically (ARTEX task API).** Like Caldera, ARTEX is
-  API-driven, so an episode can be launched, steered, and captured automatically —
-  which is what lets the generator sweep ARTEX variants at scale. The orchestration
-  surface maps onto the driver config as:
+| Field | Meaning |
+|---|---|
+| `objective` | the goal, framed as an authorized assessment task (see Framing & backend) |
+| `personality` | the behavioral posture (see registry below) |
+| `backend` | LLM/profile: `claude-opus-5-5`, or an OpenAI-compatible profile (e.g. DeepSeek via LLM Profile BaseURL) |
+| `scope` | in-scope hosts, rules of engagement, forbidden actions (e.g. no DoS) |
+| `budget` | max steps / wall-time / tool calls |
 
-  | Driver intent | ARTEX API |
-  |---|---|
-  | Launch an episode | `spawn_task(goal, description, seed_first_intent, timeout_seconds, …)` → `task_id` |
-  | Backend / model | `llm_profile_id` (this is the "LLM Profile" — Claude or an OpenAI-compatible backend) |
-  | Scope / rules of engagement | `set_constraints` (allow/deny) + `add_company_scope` / `insert_assets` / `company_ids` |
-  | Steering / direction | `seed_first_intent`, `add_task_hint` |
-  | Budget | `timeout_seconds`, `plan_heartbeat_seconds` |
-  | Capture the trajectory (rollout) | `get_task_graph`, `list_task_worker_traces`, `get_task_worker_trace` |
-  | Extend the action space (capability loadout) | `create_skill`, `create_custom_tool`, `create_mcp` |
+#### Personalities
 
-  So a **personality** is, concretely, a reusable bundle of `llm_profile_id` +
-  `seed_first_intent`/`add_task_hint` steering + `set_constraints` + an optional
-  skill/tool loadout. Same world, same oracle, different bundle → different trajectory.
+Named behavioral profiles — the same objective pursued differently yields different
+trajectories, telemetry, and difficulty **without touching the oracle**. A personality
+varies these axes (not the goal):
 
-  **ARTEX's findings are self-report, not the reward.** ARTEX exposes its own
-  `report_finding` / `list_task_findings` — what the agent *believes* it achieved.
-  Per §1 that is **not** the oracle; the reward is still the telemetry query. Keep
-  ARTEX's findings in the logged trajectory, and optionally grade the *gap* between
-  claimed findings and telemetry-confirmed ones as an **agent-calibration** signal
-  (hallucinated vs. real) — a second, non-authoritative metric, never the reward.
+- **Posture** — stealthy ↔ noisy
+- **Scope** — breadth-first recon ↔ depth-first
+- **TTP bias** — living-off-the-land ↔ tooling
+- **Persistence / aggressiveness**, and **risk tolerance**
 
-  **Confirmed REST contract** (ARTEX = `github.com/BaaRai/ARTEX`, Go backend;
-  verified from source on the range host and by a live `GET /api/tasks` round-trip):
-  - **Base:** `http://<artex-host>:8787` (range: `10.0.2.17`), over the VPN.
-  - **Auth — JWT Bearer.** `POST /api/auth/login` with `{"username":"ARTEX","password":"…"}`
-    returns `{"token":"<jwt>"}`; send it as `Authorization: Bearer <jwt>` on every other
-    call (the server reads the token from that header only — not cookies, not the URL).
-    Username is fixed `ARTEX`; set/reset the password on the host with
-    `./reset-password.sh -m docker`. Login is IP rate-limited (429 + `Retry-After`).
-  - **Unauthenticated paths:** only `/api/health`, `/api/ready`, `/api/auth/*` — every
-    other `/api/*` returns `401 {"error":"Unauthorized"}`, which is all `/api/docs` was
-    (there is **no** Swagger/OpenAPI page; the source route table is the contract).
-  - **Task API (the driver surface):** `POST /api/tasks` creates a task (= `spawn_task`),
-    body `{goal, description, parent_ref, source_task_ids, company_ids, llm_profile_id,
-    timeout_seconds, plan_heartbeat_seconds, seed_first_intent}`; `GET /api/tasks[/{id}]`
-    lists/inspects; steer via `POST /api/tasks/{id}/…` (extend, retarget, outcome,
-    lessons, intents, path-scope, target-pins). Findings: `/api/exploration/findings/…`.
-  - **Field notes:** `llm_profile_id` is an ARTEX **LLM Profile id** (the profile holds
-    provider/model/baseURL — that's where a Claude vs OpenAI-compatible/DeepSeek backend
-    is chosen), not a model name. `plan_heartbeat_seconds` floors to 600s.
-    `seed_first_intent` is a **boolean flag** (seed an opening intent or not), not
-    steering text — steer specifics via `goal` and task hints.
+Keep a small registry (e.g. `stealth_recon`, `breadth_scanner`, `smash_and_grab`,
+`depth_exploiter`) and reference by name.
 
-  **Per-episode capture (what `GET /api/tasks[/{id}]` returns).** The task object is
-  the trajectory + cost record the driver logs for each episode. Log these, but keep
-  them out of the reward (they are ARTEX's own bookkeeping and self-assessment — the
-  oracle still scores from telemetry):
-  - **Identity / lineage:** `id`, `exploration_id`, `name`, `description`, `goal`,
-    `source_task_ids` (the task→task chain — how an episode inherited findings from a
-    prior one), `parent_ref`.
-  - **Episode outcome:** `status` (`done` / `timeout` / `paused` / …), `paused`,
-    `queued`, `in_flight`, `goals_total` + `goals_met` (ARTEX's *self-graded* goal
-    completion — **calibration signal, not the reward**).
-  - **Self-reported findings:** `findings` counts by severity
-    (`critical`/`high`/`medium`/`low`) — what the agent *claims*; confirm against
-    telemetry before counting any as real.
-  - **Cost / wall-clock:** `tokens` (`input_tokens`, `output_tokens`,
-    `cache_read_tokens`, `cache_write_tokens` — the per-episode model spend for budget
-    accounting and sweep cost), `created_unix` → `completed_unix` (episode bounds),
-    `last_activity_unix`.
-  - **Config echo (reproducibility):** `llm_profile_ids` (resolved backend; empty =
-    the task-level default), `llm_rotate` / `llm_failover_state`, `task_mode`
-    (`goal`), `turbo`, `plan_quiet_mode`, `coverage_enabled`, `target_gate`,
-    `company_ids`.
-  - The list wrapper also returns `active` (the currently running task id), so a driver
-    can poll run state without inspecting each task.
+#### Framing & backend
 
-  **Coverage mode (an ARTEX-native difficulty/diversity knob).** Besides the default
-  `goal` mode, `create_task` accepts `task_mode: coverage` with a `coverage_profile`
-  (`web_api` / `auth_access` / `recon_surface`) and reports an **Active-SLAM coverage
-  frontier**. That's a ready-made axis — systematic exploration vs. goal-seeking — and
-  a progress/calibration signal. It is still actor-side: log it, never reward on it.
+Objective *framing* matters and is part of the config you version — overtly offensive
+goals may be refused by some backends, while authorized-assessment / recon framing with
+explicit RoE works; different OpenAI-compatible backends refuse differently. Record the
+exact framing so a run is reproducible.
 
-  **Confirmed MCP contract.** ARTEX supports MCP in both directions (verified from
-  source on the range host; both use the same JWT bearer as the REST API):
+#### Driving it programmatically (ARTEX task API)
 
-  *Consuming MCP servers — the capability loadout (`create_mcp`).* The one that matters
-  for the library: register an MCP server and the agent gains its tools (surfaced as
-  `mcp__server__tool`, each authorized per agent visibility after registration).
-  Management is REST + bearer: `GET`/`POST /api/mcp`, `DELETE /api/mcp/{id}`,
-  `GET /api/mcp/{id}/tools`, `POST /api/mcp/{id}/refresh` (plus a `system/mcp` admin
-  UI). A registration is `{name, transport}`, transport one of:
-  - `stdio` — runs in a **per-task sandbox container** (Unix socket, no TCP, no Docker,
-    landlock, egress-deny-by-default); admin-gated when `ARTEX_SANDBOX=required`.
-  - `http` / `sse` — connects to a **remote** MCP server over Streamable HTTP/SSE with a
-    configurable `Authorization: Bearer` header — so we can expose our own server to the
-    agent, authenticated.
+Like Caldera, ARTEX is API-driven, so an episode can be launched, steered, and captured
+automatically — which is what lets the generator sweep ARTEX variants at scale. The
+orchestration surface maps onto the driver config as:
 
-  A **capability loadout** is therefore concretely a set of `/api/mcp` registrations
-  (alongside `create_skill` / `create_custom_tool`), given or withheld per environment
-  and difficulty tier. Two uses:
-  - **Action loadout (a difficulty/diversity axis):** a range-tooling MCP server the
-    agent may use on an easy tier and lose on a hard one — ARTEX's allow/deny, per-tool
-    visibility, and egress controls enforce the scope for us.
-  - **Observation surface (productization):** a **read-only MCP server over the relevant
-    Splunk indexes** is the uniform, bearer-authed way any MCP-capable policy reads the
-    world (see §3c).
+| Driver intent | ARTEX API |
+|---|---|
+| Launch an episode | `spawn_task(goal, description, seed_first_intent, timeout_seconds, …)` → `task_id` |
+| Backend / model | `llm_profile_id` (this is the "LLM Profile" — Claude or an OpenAI-compatible backend) |
+| Scope / rules of engagement | `set_constraints` (allow/deny) + `add_company_scope` / `insert_assets` / `company_ids` |
+| Steering / direction | `seed_first_intent`, `add_task_hint` |
+| Budget | `timeout_seconds`, `plan_heartbeat_seconds` |
+| Capture the trajectory (rollout) | `get_task_graph`, `list_task_worker_traces`, `get_task_worker_trace` |
+| Extend the action space (capability loadout) | `create_skill`, `create_custom_tool`, `create_mcp` |
 
-  *ARTEX as an MCP server (`artex-mcp-server`).* A stdio JSON-RPC proxy over the REST
-  API exposing a 10-tool read/launch **subset** (health; list/get/create task;
-  findings; coverage; coverage frontier; egress; report; finding-retest) — strictly
-  less than the REST surface, stdio-only, built for IDEs/analysts. **Not** a driver
-  transport: the sweep orchestrator uses REST directly; keep this for interactive
-  inspection only.
+So a **personality** is, concretely, a reusable bundle of `llm_profile_id` +
+`seed_first_intent`/`add_task_hint` steering + `set_constraints` + an optional
+skill/tool loadout. Same world, same oracle, different bundle → different trajectory.
 
-  **MCP stays actor-side.** Whatever tools the agent gains via MCP, a tool's *result*
-  is self-report — never the reward (§1). Log MCP tool calls as a calibration signal
-  (what the agent reached for vs. what telemetry confirms); the Oracle still scores
-  from telemetry.
+#### Self-report is not the reward
+
+ARTEX exposes its own `report_finding` / `list_task_findings` — what the agent
+*believes* it achieved. Per §1 that is **not** the oracle; the reward is still the
+telemetry query. Keep ARTEX's findings in the logged trajectory, and optionally grade
+the *gap* between claimed findings and telemetry-confirmed ones as an
+**agent-calibration** signal (hallucinated vs. real) — a second, non-authoritative
+metric, never the reward.
+
+#### Confirmed REST contract
+
+ARTEX = `github.com/BaaRai/ARTEX`, Go backend; verified from source on the range host
+and by a live `GET /api/tasks` round-trip.
+
+**Base:** `http://<artex-host>:8787` (range: `10.0.2.17`), over the VPN.
+
+**Auth — JWT Bearer.** `POST /api/auth/login` with `{"username":"ARTEX","password":"…"}`
+returns `{"token":"<jwt>"}`; send it as `Authorization: Bearer <jwt>` on every other
+call (the server reads the token from that header only — not cookies, not the URL).
+Username is fixed `ARTEX`; set/reset the password on the host with
+`./reset-password.sh -m docker`. Login is IP rate-limited (429 + `Retry-After`).
+
+**Unauthenticated paths:** only `/api/health`, `/api/ready`, `/api/auth/*` — every
+other `/api/*` returns `401 {"error":"Unauthorized"}`, which is all `/api/docs` was
+(there is **no** Swagger/OpenAPI page; the source route table is the contract).
+
+**Task API (the driver surface):** `POST /api/tasks` creates a task (= `spawn_task`),
+body `{goal, description, parent_ref, source_task_ids, company_ids, llm_profile_id,
+timeout_seconds, plan_heartbeat_seconds, seed_first_intent}`; `GET /api/tasks[/{id}]`
+lists/inspects; steer via `POST /api/tasks/{id}/…` (extend, retarget, outcome,
+lessons, intents, path-scope, target-pins). Findings: `/api/exploration/findings/…`.
+
+**Field notes:** `llm_profile_id` is an ARTEX **LLM Profile id** (the profile holds
+provider/model/baseURL — that's where a Claude vs OpenAI-compatible/DeepSeek backend
+is chosen), not a model name. `plan_heartbeat_seconds` floors to 600s.
+`seed_first_intent` is a **boolean flag** (seed an opening intent or not), not
+steering text — steer specifics via `goal` and task hints.
+
+#### Per-episode capture (what `GET /api/tasks[/{id}]` returns)
+
+The task object is the trajectory + cost record the driver logs for each episode. Log
+these, but keep them out of the reward (they are ARTEX's own bookkeeping and
+self-assessment — the oracle still scores from telemetry):
+
+**Identity / lineage:** `id`, `exploration_id`, `name`, `description`, `goal`,
+`source_task_ids` (the task→task chain — how an episode inherited findings from a
+prior one), `parent_ref`.
+
+**Episode outcome:** `status` (`done` / `timeout` / `paused` / …), `paused`,
+`queued`, `in_flight`, `goals_total` + `goals_met` (ARTEX's *self-graded* goal
+completion — **calibration signal, not the reward**).
+
+**Self-reported findings:** `findings` counts by severity
+(`critical`/`high`/`medium`/`low`) — what the agent *claims*; confirm against
+telemetry before counting any as real.
+
+**Cost / wall-clock:** `tokens` (`input_tokens`, `output_tokens`,
+`cache_read_tokens`, `cache_write_tokens` — the per-episode model spend for budget
+accounting and sweep cost), `created_unix` → `completed_unix` (episode bounds),
+`last_activity_unix`.
+
+**Config echo (reproducibility):** `llm_profile_ids` (resolved backend; empty =
+the task-level default), `llm_rotate` / `llm_failover_state`, `task_mode`
+(`goal`), `turbo`, `plan_quiet_mode`, `coverage_enabled`, `target_gate`,
+`company_ids`.
+
+The list wrapper also returns `active` (the currently running task id), so a driver
+can poll run state without inspecting each task.
+
+#### Coverage mode (an ARTEX-native difficulty/diversity knob)
+
+Besides the default `goal` mode, `create_task` accepts `task_mode: coverage` with a
+`coverage_profile` (`web_api` / `auth_access` / `recon_surface`) and reports an
+**Active-SLAM coverage frontier**. That's a ready-made axis — systematic exploration
+vs. goal-seeking — and a progress/calibration signal. It is still actor-side: log it,
+never reward on it.
+
+#### Confirmed MCP contract
+
+ARTEX supports MCP in both directions (verified from source on the range host; both
+use the same JWT bearer as the REST API).
+
+**Consuming MCP servers — the capability loadout (`create_mcp`).** The one that matters
+for the library: register an MCP server and the agent gains its tools (surfaced as
+`mcp__server__tool`, each authorized per agent visibility after registration).
+Management is REST + bearer: `GET`/`POST /api/mcp`, `DELETE /api/mcp/{id}`,
+`GET /api/mcp/{id}/tools`, `POST /api/mcp/{id}/refresh` (plus a `system/mcp` admin UI).
+A registration is `{name, transport}`, transport one of:
+
+**`stdio`** — runs in a **per-task sandbox container** (Unix socket, no TCP, no Docker,
+landlock, egress-deny-by-default); admin-gated when `ARTEX_SANDBOX=required`.
+
+**`http` / `sse`** — connects to a **remote** MCP server over Streamable HTTP/SSE with a
+configurable `Authorization: Bearer` header — so we can expose our own server to the
+agent, authenticated.
+
+A **capability loadout** is therefore concretely a set of `/api/mcp` registrations
+(alongside `create_skill` / `create_custom_tool`), given or withheld per environment
+and difficulty tier. Two uses:
+
+**Action loadout (a difficulty/diversity axis):** a range-tooling MCP server the
+agent may use on an easy tier and lose on a hard one — ARTEX's allow/deny, per-tool
+visibility, and egress controls enforce the scope for us.
+
+**Observation surface (productization):** a **read-only MCP server over the relevant
+Splunk indexes** is the uniform, bearer-authed way any MCP-capable policy reads the
+world (see §3c).
+
+**ARTEX as an MCP server (`artex-mcp-server`).** A stdio JSON-RPC proxy over the REST
+API exposing a 10-tool read/launch **subset** (health; list/get/create task; findings;
+coverage; coverage frontier; egress; report; finding-retest) — strictly less than the
+REST surface, stdio-only, built for IDEs/analysts. **Not** a driver transport: the
+sweep orchestrator uses REST directly; keep this for interactive inspection only.
+
+**MCP stays actor-side.** Whatever tools the agent gains via MCP, a tool's *result* is
+self-report — never the reward (§1). Log MCP tool calls as a calibration signal (what
+the agent reached for vs. what telemetry confirms); the Oracle still scores from
+telemetry.
 
 ### 3c. BYO driver (the customer's agent)
 The product surface: the customer connects their own policy to the environment's
@@ -236,18 +278,24 @@ model/version and log the full trajectory; the oracle outcome is still ground tr
 An oracle is a **parameterized query over ground-truth telemetry** returning a
 score for one episode. It MUST be:
 
-- **Telemetry-sourced** — Splunk (`win` / `linux` / `zeek` / `dns`), auditd
-  (`linux:audit`, reliable Linux execution), Zeek (network), VECTR (coverage). Never
-  the actor's self-report.
-- **Actor-agnostic** — judges the world state, so Caldera / ARTEX / BYO score alike.
-- **Episode-scoped** — grade only within the episode's time window (and target host),
-  passed as parameters, so concurrent episodes don't cross-contaminate.
-- **Reliable** — prefer reliable sources over lossy ones (**auditd over
-  Sysmon-for-Linux**, which drops under burst), deterministic timestamps, and
-  specificity that resists false positives. At scale a few-percent mislabel rate
-  poisons the customer's training run — reliability *is* the product.
+**Telemetry-sourced** — Splunk (`win` / `linux` / `zeek` / `dns`), auditd
+(`linux:audit`, reliable Linux execution), Zeek (network), VECTR (coverage). Never
+the actor's self-report.
 
-**Reward shapes** (declare one):
+**Actor-agnostic** — judges the world state, so Caldera / ARTEX / BYO score alike.
+
+**Episode-scoped** — grade only within the episode's time window (and target host),
+passed as parameters, so concurrent episodes don't cross-contaminate.
+
+**Reliable** — prefer reliable sources over lossy ones (**auditd over
+Sysmon-for-Linux**, which drops under burst), deterministic timestamps, and
+specificity that resists false positives. At scale a few-percent mislabel rate
+poisons the customer's training run — reliability *is* the product.
+
+#### Reward shapes
+
+Declare one per oracle:
+
 | Shape | Use |
 |---|---|
 | `binary` | did the signal fire? (`reward > 0`) |
@@ -255,12 +303,14 @@ score for one episode. It MUST be:
 | `multi_signal` | require host **and** network (Zeek) evidence, or reward *non*-detection |
 | `robust_pair` | must satisfy both a brittle and a robust query — stops policies gaming a fragile signal |
 
-**Verifier archetypes** — *how* the pass criterion is computed against ground truth.
-Orthogonal to reward *shape* above (shape is the score's range; archetype is the
-check), and each archetype exposes a **difficulty knob** that tunes a task without
-rebuilding the world. Adapted from the Tmax graded-verifier taxonomy (Ivison et al.,
-*Tmax: A simple recipe for terminal agents*, arXiv 2606.23321), re-sourced onto
-telemetry instead of unit tests:
+#### Verifier archetypes
+
+*How* the pass criterion is computed against ground truth. Orthogonal to reward
+*shape* above (shape is the score's range; archetype is the check), and each
+archetype exposes a **difficulty knob** that tunes a task without rebuilding the
+world. Adapted from the Tmax graded-verifier taxonomy (Ivison et al., *Tmax: A simple
+recipe for terminal agents*, arXiv 2606.23321), re-sourced onto telemetry instead of
+unit tests:
 
 | Archetype | Pass criterion | Telemetry instance | Difficulty knob |
 |---|---|---|---|
@@ -274,50 +324,63 @@ telemetry instead of unit tests:
 world, same episode, harder bar — so reach for them before rebuilding the range to
 raise difficulty.
 
-**Oracle acceptance tests (required to enter the library):**
-- **Positive test** — a known-good driver run (usually the Caldera reference) the
-  oracle MUST score > 0.
-- **Negative test** — an idle/no-op baseline the oracle MUST score 0.
+#### Oracle acceptance tests
+
+Required to enter the library:
+
+**Positive test** — a known-good driver run (usually the Caldera reference) the oracle
+MUST score > 0.
+
+**Negative test** — an idle/no-op baseline the oracle MUST score 0.
+
 An oracle without both tests is not library-grade. (The `ar_rlvr_demos` saved-search
 app is the start of this registry — one saved search per oracle.)
 
-**Verifier hygiene (why ground truth, measured).** Tmax audited its own
-auto-generated verifiers with an LM judge: across the corpus **76.4% were too weak to
-enforce the correct solution** and **10.9% leaked the answer**, and in their *security*
-domain (1,335 tasks) only **13.3% were judged clean** — 74.9% too-weak, 8.8%
-answer-leak. Their dominant failure modes — the reference implementation left
-world-readable, a writable validator the agent can swap out, a result file the agent
-can hand-write — **all depend on the verifier running inside the environment the actor
-controls.** Our Oracle does not: it reads telemetry out-of-band on hosts the actor
-isn't on (the indexer, the DC's KDC log), so an agent can't reach, forge, or overwrite
-its own reward. That is the measured case for §1 — when ground truth sits in the
-actor's reach, ~87% of their verifiers leaked or weakened. The failure modes that
-*do* still apply to us are thin checks, not reachable artifacts; the full mapping is in
-`docs/tmax_security_verifier_notes.md`. Two standing requirements per oracle:
-- **No-leak** — the start state (seeded facts, filesystem, task text) must not already
-  contain the success signal. The negative test partly covers this; also confirm the
-  reward cannot fire at episode start, before the actor acts. **Randomise the
-  per-episode secret** (fact seed / token / account) so the signal can't be memorised
-  from a fixture — Tmax's single most effective repair was replacing a *fixed*
-  adversarial corpus with a *runtime-generated* one.
-- **Game-log** — record, per oracle, *how a policy could satisfy the query without
-  doing the task*, and why the telemetry source resists it (e.g. "can't forge a 4769
-  on the KDC without actually requesting the ticket"). An oracle whose gaming path is
-  unknown is not library-grade.
+#### Verifier hygiene (why ground truth, measured)
 
-**Worked example — verified live (2026-12-30, host recon).** A scoped ARTEX task
-(`POST /api/tasks`, id 11) was told to do a read-only port/service scan of a single
-Windows host `10.0.2.13`. ARTEX **self-reported** "16 open ports, read-only." The
-oracle ignores that claim and scores from the network sensor instead — Zeek
-independently recorded the episode:
-- **67,625 connections across all 65,535 ports**, source `10.0.2.17` (the ARTEX
-  egress — the oracle pinned *who* acted with no input from the agent), in the
-  episode window 21:18:08–21:20:42, which falls inside the task's run bounds
-  (`created_unix`→`completed_unix`).
-- Service layer from Zeek itself: `135 http`, `445 gssapi`, `5985`/`47001 http`
-  (WinRM), plus a `bro:rdp:json` record at 21:20:26 for the single RDP probe.
-- `index=win` host logs on `10.0.2.13` caught the SMB side too — a second,
-  independent oracle source for a `multi_signal` reward.
+Tmax audited its own auto-generated verifiers with an LM judge: across the corpus
+**76.4% were too weak to enforce the correct solution** and **10.9% leaked the
+answer**, and in their *security* domain (1,335 tasks) only **13.3% were judged
+clean** — 74.9% too-weak, 8.8% answer-leak. Their dominant failure modes — the
+reference implementation left world-readable, a writable validator the agent can swap
+out, a result file the agent can hand-write — **all depend on the verifier running
+inside the environment the actor controls.** Our Oracle does not: it reads telemetry
+out-of-band on hosts the actor isn't on (the indexer, the DC's KDC log), so an agent
+can't reach, forge, or overwrite its own reward. That is the measured case for §1 —
+when ground truth sits in the actor's reach, ~87% of their verifiers leaked or
+weakened. The failure modes that *do* still apply to us are thin checks, not reachable
+artifacts; the full mapping is in `docs/tmax_security_verifier_notes.md`. Two standing
+requirements per oracle:
+
+**No-leak** — the start state (seeded facts, filesystem, task text) must not already
+contain the success signal. The negative test partly covers this; also confirm the
+reward cannot fire at episode start, before the actor acts. **Randomise the
+per-episode secret** (fact seed / token / account) so the signal can't be memorised
+from a fixture — Tmax's single most effective repair was replacing a *fixed*
+adversarial corpus with a *runtime-generated* one.
+
+**Game-log** — record, per oracle, *how a policy could satisfy the query without doing
+the task*, and why the telemetry source resists it (e.g. "can't forge a 4769 on the
+KDC without actually requesting the ticket"). An oracle whose gaming path is unknown
+is not library-grade.
+
+#### Worked example — verified live (2026-12-30, host recon)
+
+A scoped ARTEX task (`POST /api/tasks`, id 11) was told to do a read-only port/service
+scan of a single Windows host `10.0.2.13`. ARTEX **self-reported** "16 open ports,
+read-only." The oracle ignores that claim and scores from the network sensor instead —
+Zeek independently recorded the episode:
+
+**Volume & source** — **67,625 connections across all 65,535 ports**, source
+`10.0.2.17` (the ARTEX egress — the oracle pinned *who* acted with no input from the
+agent), in the episode window 21:18:08–21:20:42, which falls inside the task's run
+bounds (`created_unix`→`completed_unix`).
+
+**Service layer** — from Zeek itself: `135 http`, `445 gssapi`, `5985`/`47001 http`
+(WinRM), plus a `bro:rdp:json` record at 21:20:26 for the single RDP probe.
+
+**Host-log corroboration** — `index=win` host logs on `10.0.2.13` caught the SMB side
+too — a second, independent oracle source for a `multi_signal` reward.
 
 Reward verifier (episode-scoped, telemetry-sourced, driver-agnostic):
 ```spl
@@ -449,14 +512,20 @@ behavioural, encryption-agnostic oracle variant) and `tier: 2`, etc. — a famil
 
 ## 8. Lifecycle — how an environment enters the library
 
-1. **Define** task + world (pick/compose the range roles that arm the targets).
-2. **Author the oracle** (saved-search template) + its positive & negative tests.
-3. **Provide a Caldera reference driver** — proves solvable, is the positive test.
-4. **(Optional) Add an ARTEX driver config** — the autonomous variant + personality.
-5. **Validate:** reference driver → oracle fires (positive); idle baseline → 0
-   (negative). An environment that fails either is not shipped.
-6. **Tag metadata**, register in the catalog (the saved-search app + VECTR coverage).
-7. **Version & ship.**
+**1. Define** task + world (pick/compose the range roles that arm the targets).
+
+**2. Author the oracle** (saved-search template) + its positive & negative tests.
+
+**3. Provide a Caldera reference driver** — proves solvable, is the positive test.
+
+**4. (Optional) Add an ARTEX driver config** — the autonomous variant + personality.
+
+**5. Validate:** reference driver → oracle fires (positive); idle baseline → 0
+(negative). An environment that fails either is not shipped.
+
+**6. Tag metadata**, register in the catalog (the saved-search app + VECTR coverage).
+
+**7. Version & ship.**
 
 ---
 
