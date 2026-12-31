@@ -164,11 +164,62 @@ autonomously. Open-ended; produces emergent trajectories a script wouldn't.
   - The list wrapper also returns `active` (the currently running task id), so a driver
     can poll run state without inspecting each task.
 
+  **Coverage mode (an ARTEX-native difficulty/diversity knob).** Besides the default
+  `goal` mode, `create_task` accepts `task_mode: coverage` with a `coverage_profile`
+  (`web_api` / `auth_access` / `recon_surface`) and reports an **Active-SLAM coverage
+  frontier**. That's a ready-made axis — systematic exploration vs. goal-seeking — and
+  a progress/calibration signal. It is still actor-side: log it, never reward on it.
+
+  **Confirmed MCP contract.** ARTEX supports MCP in both directions (verified from
+  source on the range host; both use the same JWT bearer as the REST API):
+
+  *Consuming MCP servers — the capability loadout (`create_mcp`).* The one that matters
+  for the library: register an MCP server and the agent gains its tools (surfaced as
+  `mcp__server__tool`, each authorized per agent visibility after registration).
+  Management is REST + bearer: `GET`/`POST /api/mcp`, `DELETE /api/mcp/{id}`,
+  `GET /api/mcp/{id}/tools`, `POST /api/mcp/{id}/refresh` (plus a `system/mcp` admin
+  UI). A registration is `{name, transport}`, transport one of:
+  - `stdio` — runs in a **per-task sandbox container** (Unix socket, no TCP, no Docker,
+    landlock, egress-deny-by-default); admin-gated when `ARTEX_SANDBOX=required`.
+  - `http` / `sse` — connects to a **remote** MCP server over Streamable HTTP/SSE with a
+    configurable `Authorization: Bearer` header — so we can expose our own server to the
+    agent, authenticated.
+
+  A **capability loadout** is therefore concretely a set of `/api/mcp` registrations
+  (alongside `create_skill` / `create_custom_tool`), given or withheld per environment
+  and difficulty tier. Two uses:
+  - **Action loadout (a difficulty/diversity axis):** a range-tooling MCP server the
+    agent may use on an easy tier and lose on a hard one — ARTEX's allow/deny, per-tool
+    visibility, and egress controls enforce the scope for us.
+  - **Observation surface (productization):** a **read-only MCP server over the relevant
+    Splunk indexes** is the uniform, bearer-authed way any MCP-capable policy reads the
+    world (see §3c).
+
+  *ARTEX as an MCP server (`artex-mcp-server`).* A stdio JSON-RPC proxy over the REST
+  API exposing a 10-tool read/launch **subset** (health; list/get/create task;
+  findings; coverage; coverage frontier; egress; report; finding-retest) — strictly
+  less than the REST surface, stdio-only, built for IDEs/analysts. **Not** a driver
+  transport: the sweep orchestrator uses REST directly; keep this for interactive
+  inspection only.
+
+  **MCP stays actor-side.** Whatever tools the agent gains via MCP, a tool's *result*
+  is self-report — never the reward (§1). Log MCP tool calls as a calibration signal
+  (what the agent reached for vs. what telemetry confirms); the Oracle still scores
+  from telemetry.
+
 ### 3c. BYO driver (the customer's agent)
 The product surface: the customer connects their own policy to the environment's
 **action interface** (Caldera API, a shell/MCP tool surface) and **observation
 interface** (e.g. read access to the relevant Splunk indexes). They own the agent
 and training loop; they consume your world + oracle unchanged.
+
+**MCP is how this gets uniform.** Expose the action surface (range tooling) and the
+observation surface (a read-only server over the relevant Splunk indexes) as MCP
+servers, bearer-authed, and any MCP-capable policy — ARTEX, Claude, or the customer's
+own agent — attaches identically via the same `/api/mcp` mechanism ARTEX already
+implements (§3b). A single standardized interface is what makes the library
+actor-agnostic in practice, not only in principle — and the observation server keeps
+the actor's world-read separate from the Oracle's ground-truth read.
 
 ### Determinism note (important for the library)
 Caldera drivers are **deterministic**; ARTEX / BYO drivers are **stochastic**
