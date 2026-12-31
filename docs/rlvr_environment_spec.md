@@ -231,15 +231,24 @@ An oracle without both tests is not library-grade. (The `ar_rlvr_demos` saved-se
 app is the start of this registry — one saved search per oracle.)
 
 **Verifier hygiene (why ground truth, measured).** Tmax audited its own
-auto-generated verifiers with an LM judge and found **76.4% too weak to enforce the
-correct solution** and **10.9% leaking the answer in the initial state** — at scale,
-weak verifiers are the *default* failure mode, and they observed real reward-hacking
-(an agent importing a cipher's key array instead of breaking it; creating placeholder
-files to pass a check). That is the empirical case for §1: a self-graded or
-loosely-specified reward gets gamed. Two standing requirements per oracle:
+auto-generated verifiers with an LM judge: across the corpus **76.4% were too weak to
+enforce the correct solution** and **10.9% leaked the answer**, and in their *security*
+domain (1,335 tasks) only **13.3% were judged clean** — 74.9% too-weak, 8.8%
+answer-leak. Their dominant failure modes — the reference implementation left
+world-readable, a writable validator the agent can swap out, a result file the agent
+can hand-write — **all depend on the verifier running inside the environment the actor
+controls.** Our Oracle does not: it reads telemetry out-of-band on hosts the actor
+isn't on (the indexer, the DC's KDC log), so an agent can't reach, forge, or overwrite
+its own reward. That is the measured case for §1 — when ground truth sits in the
+actor's reach, ~87% of their verifiers leaked or weakened. The failure modes that
+*do* still apply to us are thin checks, not reachable artifacts; the full mapping is in
+`docs/tmax_security_verifier_notes.md`. Two standing requirements per oracle:
 - **No-leak** — the start state (seeded facts, filesystem, task text) must not already
   contain the success signal. The negative test partly covers this; also confirm the
-  reward cannot fire at episode start, before the actor acts.
+  reward cannot fire at episode start, before the actor acts. **Randomise the
+  per-episode secret** (fact seed / token / account) so the signal can't be memorised
+  from a fixture — Tmax's single most effective repair was replacing a *fixed*
+  adversarial corpus with a *runtime-generated* one.
 - **Game-log** — record, per oracle, *how a policy could satisfy the query without
   doing the task*, and why the telemetry source resists it (e.g. "can't forge a 4769
   on the KDC without actually requesting the ticket"). An oracle whose gaming path is
